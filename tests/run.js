@@ -32,7 +32,7 @@ function sitePages() {
     site[file] = next;
   };
   site['/mock.js'] = MOCK;
-  swap('/index.html', '<body>\n', '<body>\n<script src="mock.js"></script>\n');
+  swap('/index.html', '<body>', '<body>\n<script src="mock.js"></script>');
   const cfg = Object.keys(site).filter(f => typeof site[f] === 'string' && site[f].includes('const FB_CONFIG='));
   if (cfg.length !== 1) throw new Error('esperava FB_CONFIG em 1 arquivo, achei em: ' + (cfg.join(', ') || 'nenhum'));
   swap(cfg[0], /const FB_CONFIG=(null|\{[^\n]*?\});/, 'const FB_CONFIG={projectId:"teste"};');
@@ -132,6 +132,96 @@ async function main() {
 
   const backupDecision = `(async()=>{const end=Date.now()+3000;let button;while(!(button=document.querySelector('[data-a=backup-apply]'))&&Date.now()<end)await new Promise(r=>setTimeout(r,25));if(!button)throw Error('Confirmação do backup ausente: '+document.querySelector('#bkmsg')?.textContent);button.click()})()`;
   const scenarios = [
+    ['notas contextuais priorizam revisão e mostram a quarta nota pelo teclado', async () => {
+      await fresh();await login('A');
+      const initial=await ev(`(()=>{
+        S.tasks=[{id:'t',t:'Medir a cozinha',tg:'reforma',p:'m'}];
+        S.projects=[{id:'p',t:'Reforma',status:'active',refs:[{id:'tk:t'},{id:'nt:direct'},{id:'nt:upcoming'}]}];
+        const note=(id,days,extra={})=>({id,t:id,b:'',g:'reforma',c:'p',reviewDate:ds(add(today,days)),...extra});
+        S.notes=[note('upcoming',2),note('today',0),note('direct',-1),note('pinned',-2,{pin:true}),note('nearby',-2,{g:''}),note('archived',-5,{archived:true}),note('unrelated',-10,{g:''})];
+        lkSet('tk:t','nt:nearby',true);S.view='projetos';render();
+        const context=document.querySelector('[data-context-notes]');context.querySelector('summary').click();
+        context.querySelector('[data-a=pgmore]').focus();
+        return [...context.querySelectorAll('[data-context-note]')].map(row=>row.dataset.contextNote);
+      })()`);
+      assert.deepEqual(initial,['direct','pinned','nearby']);
+      await b.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
+      await b.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      const expanded=await ev(`(()=>{
+        const context=document.querySelector('[data-context-notes]');
+        const rows=[...context.querySelectorAll('[data-context-note]')];
+        return {ids:rows.map(row=>row.dataset.contextNote),reasons:rows.map(row=>row.querySelector('small').textContent),open:context.open,focus:document.activeElement.dataset.id};
+      })()`);
+      assert.deepEqual(expanded.ids,['direct','pinned','nearby','today','upcoming']);
+      assert.deepEqual(expanded.reasons,['Ligação direta','Etiqueta em comum','Ligação por tarefa','Etiqueta em comum','Ligação direta']);
+      assert.ok(expanded.open);assert.strictEqual(expanded.focus,'nt:today');
+      assert.ok(await ev(`(()=>{
+        document.activeElement.click();
+        document.querySelector('[data-lid="nt:today"] [data-a=context-note-back]').click();
+        const context=document.querySelector('[data-context-notes]');
+        return S.view==='projetos'&&context.open&&context.querySelectorAll('[data-context-note]').length===5&&document.activeElement.dataset.id==='nt:today';
+      })()`));
+    }],
+    ['notas contextuais reagendam a nota original e preservam rascunho, origem e backup', async () => {
+      await fresh();await login('A');
+      await ev(`(()=>{
+        S.tasks=[{id:'t',t:'Preparar reunião',p:'m',hd:T}];
+        S.notes=[{id:'n',t:'Pauta original',b:'<p>Texto da pauta</p>',c:'p',reviewDate:T}];
+        lkSet('tk:t','nt:n',true);S.view='hoje';render();
+        const context=document.querySelector('[data-context-notes]');context.querySelector('summary').click();
+        context.querySelector('[data-a=context-note-open]').click();
+        document.querySelector('[data-a=note-edit][data-id=n]').click();
+        const form=document.querySelector('[data-note-edit=n]');
+        form.elements.t.value='Pauta em rascunho';form.elements.t.dispatchEvent(new Event('input',{bubbles:true}));
+        form.querySelector('.rt').innerHTML='<p>Texto em rascunho</p>';form.querySelector('.rt').dispatchEvent(new Event('input',{bubbles:true}));
+        document.querySelector('[data-a=context-note-back]').click();
+      })()`);
+      const date=await ev(`(()=>{
+        const context=document.querySelector('[data-context-notes]'),row=context.querySelector('[data-context-note=n]');
+        const input=row.querySelector('[data-note-review=n]'),text=input._dtText;
+        const fromToday=S.view==='hoje'&&context.open&&document.activeElement.dataset.id==='nt:n';
+        const wasWeekly=reviewGuide().includes('data-note-review="n"');
+        text.value='31022026';text.dispatchEvent(new Event('input',{bubbles:true}));text.dispatchEvent(new Event('change',{bubbles:true}));
+        const invalid=text.validity.customError&&S.notes[0].reviewDate===T;
+        const future=ds(add(today,30));text.focus();text.value=dtBR(future);
+        text.dispatchEvent(new Event('input',{bubbles:true}));text.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));
+        const after=document.querySelector('[data-context-notes]'),next=after.querySelector('[data-note-review=n]');
+        const focus=next._dtText===document.activeElement;
+        const stored=JSON.parse(localStorage.getItem('hub-v1')).notes[0];
+        after.querySelector('[data-a=context-note-open]').click();
+        const form=document.querySelector('[data-note-edit=n]');
+        return {fromToday,invalid,focus,focusValid:!!next._dtText,wasWeekly,weekly:reviewGuide().includes('data-note-review="n"'),future,
+          draft:form.elements.t.value,body:form.querySelector('.rt').textContent,original:S.notes[0].t,reviewDate:stored.reviewDate,revisit:stored.revisit,
+          touched:Number.isFinite(stored.updatedAt),valid:validBackup(pick()),notes:S.notes.length,tasks:S.tasks.length};
+      })()`);
+      assert.ok(date.fromToday&&date.invalid&&date.focus&&date.focusValid&&date.wasWeekly&&date.revisit&&date.touched&&date.valid,JSON.stringify(date));
+      assert.strictEqual(date.weekly,false);assert.strictEqual(date.reviewDate,date.future);
+      assert.strictEqual(date.draft,'Pauta em rascunho');assert.strictEqual(date.body,'Texto em rascunho');assert.strictEqual(date.original,'Pauta original');
+      assert.strictEqual(date.notes,1);assert.strictEqual(date.tasks,1);
+      await waitFor(`(()=>{const c=__cloud(),prefix='data/users/A/hub-',domain=c[prefix+'meta']?.doms?.notes;if(!domain)return false;let json='';for(let i=0;i<domain.n;i++){const chunk=c[prefix+'d-notes-'+i];if(chunk?.rev!==domain.rev)return false;json+=chunk.s}return JSON.parse(json).notes.some(n=>n.id==='n'&&n.reviewDate===${JSON.stringify(date.future)}&&n.t==='Pauta original')})()`, 'revisão da nota original na nuvem simulada');
+    }],
+    ['notas contextuais cabem em 320px com texto ampliado e respeitam privacidade e conta', async () => {
+      await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:812,deviceScaleFactor:1,mobile:true});
+      const setup=`(()=>{
+        S.tasks=[{id:'t',t:'Revisar uma decisão',tg:'assunto',p:'m'}];
+        S.notes=[{id:'n',t:'AssuntoConfidencial'.repeat(12),g:'assunto',b:'Texto confidencial da nota',c:'p',reviewDate:T}];
+        S.view='tarefas';S.filter='all';render();document.querySelector('[data-context-notes]').open=true;
+      })()`;
+      try{
+        await ev(`document.documentElement.style.fontSize='200%';${setup}`);
+        const mobile=await ev(`(()=>{
+          let context=document.querySelector('[data-context-notes]');
+          const overflow=document.documentElement.scrollWidth>innerWidth+1||context.scrollWidth>context.clientWidth+1;
+          PRIV=true;setPriv();render();context=document.querySelector('[data-context-notes]');
+          const privateText=!context.innerHTML.includes('AssuntoConfidencial')&&!context.innerHTML.includes('Texto confidencial');
+          context.querySelector('[data-a=context-hide]').click();
+          PRIV=false;setPriv();return {overflow,privateText,dismissed:!document.querySelector('[data-context-notes]')};
+        })()`);
+        assert.deepEqual(mobile,{overflow:false,privateText:true,dismissed:true});
+      }finally{await ev(`document.documentElement.style.fontSize='';PRIV=false;setPriv()`);await b.send('Emulation.clearDeviceMetricsOverride')}
+      await ev('fbLogout()');await waitFor('!FB.on','sair A');await login('B');
+      await ev(setup);assert.ok(await ev(`!!document.querySelector('[data-context-note=n]')`));
+    }],
     ['conferência guiada avisa falha de posição e preserva marcação quando salvar falha', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{const F=finInit(),ac=F.acc[0].id;F.tx=[{id:'a',t:'Mercado',d:T,k:'out',v:10,ac}];S.view='financas';S.ftab='lanc';S.fvw='mes';S.fac='';S.fmo=0;const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.includes('finance-review')||k==='hub-v1')throw new Error('sem espaço');return original.call(this,k,v)};try{financeReviewStart(T.slice(0,7),'');render({save:false});const warning=document.querySelector('[data-finance-review-session]').textContent.includes('somente enquanto esta página');document.querySelector('[data-a=finance-review-check]').click();return {warning,checked:!!F.tx[0].checked,pending:financeReviewRows(financeReviewState()).length}}finally{Storage.prototype.setItem=original}})()`);assert.deepEqual(r,{warning:true,checked:false,pending:1});
     }],
