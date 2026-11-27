@@ -263,19 +263,39 @@ function positionAgendaWeek(previous){
  agendaWeekAnchor='';
 }
 
-function renderKeepDraft(opts){
+function renderKeepDraft(opts,submittedForm){
  const key=f=>{
-  const {shoppingForm,shoppingEdit,item,projectEdit,projectLink}=f.dataset;
+  const {shoppingForm,shoppingEdit,item,projectEdit,projectLink,projectReview}=f.dataset;
   if(f.id)return 'id:'+f.id;
   if(shoppingForm)return 'shopping:'+shoppingForm;
   if(shoppingEdit)return 'edit:'+shoppingEdit+':'+item;
   if(projectEdit)return 'project-edit:'+projectEdit;
   if(projectLink)return 'project-link:'+projectLink;
+  if(projectReview)return 'project-review:'+projectReview;
   return '';
  };
- const forms=PGV===S.view?[...document.querySelectorAll('#main form')].filter(f=>f.id!=='ftk').map(f=>({key:key(f),values:[...f.elements].filter(x=>x.name&&!/^(checkbox|radio|file|submit|button)$/i.test(x.type||'')&&(x.tagName==='SELECT'?x.value!==(([...x.options].find(o=>o.defaultSelected)||x.options[0])||{}).value:x.value!==x.defaultValue)).map(x=>[x.name,x.value])})).filter(x=>x.key&&x.values.length):[];
+ const editableFields=f=>[...f.elements].filter(x=>x.name&&!/^(checkbox|radio|file|submit|button)$/i.test(x.type||''));
+ const readDraft=f=>editableFields(f).flatMap(x=>{
+  const initial=x.tagName==='SELECT'?([...x.options].find(o=>o.defaultSelected)||x.options[0])?.value:x.defaultValue;
+  const dateText=x._dtText?.validity.customError?x._dtText.value:undefined;
+  return x.value!==initial||dateText!==undefined?[[x.name,x.value,dateText]]:[];
+ });
+ const forms=PGV===S.view?[...document.querySelectorAll('#main form')]
+  .filter(f=>f.id!=='ftk'&&f!==submittedForm)
+  .map(f=>({key:key(f),values:readDraft(f)}))
+  .filter(x=>x.key&&x.values.length):[];
  render(opts);
- forms.forEach(d=>{const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);if(f)d.values.forEach(([name,value])=>{const x=f.elements.namedItem(name);if(x)x.value=value})});
+ forms.forEach(d=>{
+  const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);
+  if(!f)return;
+  if(d.values.some(([,,dateText])=>dateText!==undefined))dtUp(f);
+  for(const [name,value,dateText] of d.values){
+   const x=f.elements.namedItem(name);if(!x)continue;
+   if(x.type==='date')dtSet(x,value);else x.value=value;
+   if(dateText!==undefined&&x._dtText){x._dtText.value=dateText;x._dtText.dispatchEvent(new Event('input'))}
+  }
+  if(f.dataset.projectEdit)updateProjectDateFields(f);
+ });
 }
 function revealFinanceTab(tabs=$('#main .ftabs')){
  const active=tabs?.querySelector('[aria-pressed="true"]');
@@ -459,7 +479,6 @@ const CLICK_EARLY={
   else{render();toast('A lista mudou. Confira os lançamentos novamente.')}
  },
  'backup-drill':()=>{try{localStorage.setItem('hub-backup-drill-'+(SY.uid||'local'),T);render();toast('Ensaio registrado neste navegador.')}catch(e){toast('Não foi possível registrar o ensaio neste navegador.')}},
- 'review-project-later':(b,id)=>{reviewProjectHidden.add(JSON.stringify([SY.uid||'',b.dataset.wk,id]));render();toast('Projeto oculto até recarregar esta página.')},
  'att-open':handleAttOpen,
  fmt:(b)=>{
   const ed=b.closest('.note').querySelector('.rt'),[c,v]=b.dataset.c.split(':');ed.focus();
@@ -916,6 +935,7 @@ document.addEventListener('click',e=>{
  else if(!finActE(a,id,b))return;
  trashFlush(TB);
  if(FULL_RENDER_ACTIONS.has(a))render();else renderKeepDraft();
+ if(a==='project-archive'&&b.closest('[data-review-project]'))$('[data-review-guide] > summary')?.focus({preventScroll:true});
  if(a==='addnote'||a==='tpl')focusNoteEditor();
  if(cancelledTask)taskEditTrigger(cancelledTask)?.focus({preventScroll:true});
  if(a==='focus-enter'||a==='focus-exit'||a==='focus-done'){
@@ -949,12 +969,13 @@ function validBackup(d){
  if(d.inbox&&d.inbox.some(x=>typeof x.id!=='string'||typeof x.t!=='string'))return false;
  if(d.habits&&d.habits.some(x=>!obj(x.log)||!optional(x,'perWeek',v=>Number.isInteger(v)&&v>=1&&v<=7)))return false;
  if(d.history&&d.history.some(x=>!str(x.id)||!x.id||!Object.hasOwn(AUDIT_LABELS,x.type)||!Number.isFinite(x.at)||Math.abs(x.at)>8640000000000000))return false;
- if(d.projects&&d.projects.some(p=>!str(p.id)||!str(p.t)||!['active','done'].includes(p.status)||!optional(p,'archived',v=>typeof v==='boolean')||!optional(p,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)||!optional(p,'nextTask',str)||!optional(p,'start',v=>v===''||date(v))||!optional(p,'end',v=>v===''||date(v))||!list(p.refs)||p.refs.some(r=>!str(r.id)||!/^(tk|mt|nt|tx):[^:]+$/.test(r.id))))return false;
+ if(d.projects&&d.projects.some(p=>!str(p.id)||!str(p.t)||!['active','done'].includes(p.status)||!optional(p,'archived',v=>typeof v==='boolean')||!optional(p,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)||!optional(p,'nextTask',str)||!['start','end','reviewDate'].every(k=>projectDate(p[k]))||!optional(p,'completedOn',v=>v===''||(p.status==='done'&&date(v)))||!list(p.refs)||p.refs.some(r=>!str(r.id)||!/^(tk|mt|nt|tx):[^:]+$/.test(r.id))))return false;
  if(d.metas&&d.metas.some(x=>!Array.isArray(x.kr)||!optional(x,'archived',v=>typeof v==='boolean')||!optional(x,'reviewDate',v=>v===''||date(v))||!optional(x,'pausedTaskIds',v=>Array.isArray(v)&&v.every(str))))return false;
  if(d.reads&&d.reads.some(r=>!optional(r,'st',x=>['q','a','f','p'].includes(x))||!optional(r,'cover',x=>Number.isSafeInteger(x)&&x>0)||!optional(r,'coverUrl',x=>typeof x==='string'&&(x===''||/^https:\/\/[^\s"'<>]+$/i.test(x)))||!optional(r,'coverColor',x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x))||!optional(r,'pages',x=>Number.isInteger(x)&&x>=0)||!optional(r,'page',x=>Number.isInteger(x)&&x>=0)||!optional(r,'year',x=>Number.isInteger(x)&&x>=1800&&x<=2100)||!optional(r,'mins',x=>Number.isInteger(x)&&x>=1&&x<=10000)||!optional(r,'season',x=>Number.isInteger(x)&&x>=1&&x<=999)||!optional(r,'episode',x=>Number.isInteger(x)&&x>=0&&x<=9999)||!optional(r,'episodes',x=>Number.isInteger(x)&&x>=1&&x<=9999)||!optional(r,'rereads',x=>Number.isInteger(x)&&x>=0&&x<=1000)||!optional(r,'tg',str)||!optional(r,'quotes',x=>list(x)&&x.every(q=>str(q.id)&&str(q.text)&&optional(q,'ref',str)))||!optional(r,'df',x=>x===''||date(x))))return false;
  if(d.fin){if(!optional(d.fin,'closings',x=>list(x)&&x.every(closingRecordValid)&&new Set(x.map(e=>e.id)).size===x.length)||!optional(d.fin,'closingRetained',x=>obj(x)&&Object.values(x).every(Number.isSafeInteger))||!optional(d.fin,'primary',str)||!optional(d.fin,'inv',obj)||!optional(d.fin,'recDismiss',x=>Array.isArray(x)&&x.every(str)))return false;for(const k of ['tx','acc','rec','rules','goals','prules','split','bills'])if(d.fin[k]!=null&&!list(d.fin[k]))return false;if(d.fin.bud!=null&&!obj(d.fin.bud))return false;if(d.fin.budHist!=null&&(!obj(d.fin.budHist)||Object.values(d.fin.budHist).some(c=>!obj(c)||Object.entries(c).some(([m,v])=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||(v!==null&&(typeof v!=='number'||!Number.isFinite(v)||v<=0))))))return false;if(d.fin.tx&&d.fin.tx.some(x=>!optional(x,'shoppingReviewed',str)||!optional(x,'rb',v=>v===1||typeof v==='boolean')||!optional(x,'rcat',str)||!optional(x,'ref',str)||!date(x.d)||x.v===null||x.v===''||!Number.isFinite(+x.v)))return false}
  return true}
 document.addEventListener('change',e=>{
+ if(e.target.name==='status'&&e.target.form?.dataset.projectEdit){updateProjectDateFields(e.target.form);return}
  if(e.target.id==='profile-name'){S.profileName=e.target.value.trim().slice(0,60);render();return}
  if(e.target.dataset.rtPref){const [mode,n]=e.target.dataset.rtPref.split(':'),i=+n;if(['m','n'].includes(mode)&&Number.isInteger(i)&&i>=0&&i<4){S.rotPrefs=S.rotPrefs||{};S.rotPrefs[mode]=Object.assign({},S.rotPrefs[mode],{[i]:e.target.checked});const steps=rtSteps(mode);if(!steps.includes(RT.i))rtStep(mode,steps[0]);render();const d=document.querySelector('#rt-prefs');if(d)d.open=true}return}
  if(e.target.id==='note-type'||e.target.id==='note-status'){if(e.target.id==='note-type')NTYPE=e.target.value;else NSTATUS=e.target.value;PG.nt=30;renderKeepDraft();return}
@@ -1053,6 +1074,16 @@ document.addEventListener('input',e=>{
  if(t.id==='q'){Q=t.value.trim();render({save:false});return}
  if(t.dataset.n){const n=S.notes.find(x=>x.id===t.dataset.n);if(!n)return;n[t.dataset.f]=t.isContentEditable?clean(t.innerHTML):t.value;noteTouch(n);save();if(/^[fg]$/.test(t.dataset.f)){const el=$('#nfil');if(el)el.innerHTML=nFilters()}}
 });
+function updateProjectDateFields(f){
+ const done=f.elements.status.value==='done';
+ for(const [field,visible] of [[f.elements.completedOn,done],[f.elements.reviewDate,!done]]){
+  field.closest('label').hidden=!visible;
+  field.disabled=!visible;
+  if(field._dtText)field._dtText.disabled=!visible;
+  const picker=field.parentElement.querySelector('.dtb');
+  if(picker)picker.disabled=!visible;
+ }
+}
 function submitProjectForm(f,v){
  const name=(v.t||'').trim(),start=v.start||'',end=v.end||'',rawBud=String(v.budget||'').trim();
  let bud=null;
@@ -1061,9 +1092,37 @@ function submitProjectForm(f,v){
  if(!name||name.length>120||!projectDate(start)||!projectDate(end)||(start&&end&&end<start)||(f.dataset.projectEdit&&(!existing||!['active','done'].includes(v.status)))){
   toast('Confira nome, situação e datas do projeto.');return 'stop';
  }
- if(existing){Object.assign(existing,{t:name,status:v.status,start,end});if(bud!==null)existing.budget=bud;else delete existing.budget}
- else(S.projects||(S.projects=[])).unshift({id:uid()+uid(),t:name,status:'active',start,end,archived:false,refs:[],...(bud!==null?{budget:bud}:{})});
+ const previous=S.projects,history=S.history;
+ const project={...(existing||{id:uid()+uid(),status:'active',archived:false,refs:[]}),t:name,start,end};
+ if(existing){
+  project.status=v.status;
+  const completedOn=v.completedOn||'',reviewDate=v.reviewDate||'';
+  if(v.status==='done'){
+   if(!projectDate(completedOn)||completedOn>T){toast('Informe uma data de conclusão válida, até hoje.');return 'stop'}
+   if(completedOn)project.completedOn=completedOn;
+   else if(existing.status==='active')project.completedOn=T;
+   else delete project.completedOn;
+  }else{
+   if(!projectDate(reviewDate)){toast('Informe uma data de revisão válida.');return 'stop'}
+   delete project.completedOn;
+   if(reviewDate)project.reviewDate=reviewDate;else delete project.reviewDate;
+  }
+  if(project.status!==existing.status)auditLog(project.status==='done'?'projectComplete':'projectReopen');
+ }
+ if(bud!==null)project.budget=bud;else delete project.budget;
+ S.projects=existing?previous.map(p=>p===existing?project:p):[project,...(previous||[])];
+ if(!save()){S.projects=previous;S.history=history;return 'stop'}
  toast(existing?'Projeto atualizado':'Projeto criado');
+}
+function submitProjectReview(f,v){
+ const project=(S.projects||[]).find(p=>p.id===f.dataset.projectReview&&!p.archived&&p.status==='active');
+ if(!project||projectNextTask(project)){toast('O projeto já tem um próximo passo ou saiu da revisão.');return 'stop'}
+ const date=v.reviewDate;
+ if(!projectDate(date)||!date||date<=T){toast('Escolha uma data de revisão depois de hoje.');return 'stop'}
+ const projects=S.projects;
+ S.projects=projects.map(p=>p===project?{...p,reviewDate:date}:p);
+ if(!save()){S.projects=projects;return 'stop'}
+ toast('Revisão marcada para '+dtBR(date)+'.');
 }
 function submitQa(f,v){
  if(QT==='ib'){const t=v.t.trim();if(t){(S.inbox||(S.inbox=[])).unshift({id:uid(),t});qaClose();toast('Guardado na caixa de entrada')}return}
@@ -1161,7 +1220,6 @@ const SUBMIT_BY_ID={
   S.tasks.unshift({id:uid(),t:tpl.title,done:false,p:'m',due:v.date||(['1','7','30'].includes(v.offset)?ds(add(today,+v.offset)):''),sub:tpl.items.map(t=>({id:uid(),t,done:false}))});
   toast('Tarefa criada a partir do modelo');
  },
- 'project-create':submitProjectForm,
  ffin:(f,v)=>finSubmit(v),
  fclosemonth:closeMonthSubmit,
  'fin-installment':(f,v)=>{
@@ -1288,7 +1346,6 @@ const SUBMIT_BY_DATA=[
   if(!r||!text){toast('Informe a citação');return 'stop'}
   (r.quotes||(r.quotes=[])).push({id:uid(),text,ref});toast('Citação salva');
  }],
- ['projectEdit',submitProjectForm],
  ['projectLink',(f,v)=>{
   const project=(S.projects||[]).find(x=>x.id===f.dataset.projectLink&&!x.archived),r=lkItem(v.ref);
   if(!project||!r||!['tk','mt','nt','tx'].includes(r.ty)||(r.ty==='tx'&&r.it.k!=='out')){toast('Escolha um item disponível.');return 'stop'}
@@ -1363,6 +1420,13 @@ document.addEventListener('submit',e=>{
  const f=e.target;if(f.dataset.noteEdit){submitNoteEditor(f);return}
  const early=SUBMIT_EARLY[f.id];if(early){early(f);return}
  const v=Object.fromEntries(new FormData(f));
+ if(f.id==='project-create'||f.dataset.projectEdit||f.dataset.projectReview){
+  const submit=f.dataset.projectReview?submitProjectReview:submitProjectForm;
+  if(submit(f,v)==='stop')return;
+  renderKeepDraft({save:false},f);
+  if(f.dataset.projectReview)$('[data-review-guide] > summary')?.focus({preventScroll:true});
+  return;
+ }
  if(SUBMIT_BY_ID[f.id]&&SUBMIT_BY_ID[f.id](f,v)==='stop')return;
  for(const [key,fn] of SUBMIT_BY_DATA){if(f.dataset[key]&&fn(f,v)==='stop')return}
  finSubE(f,v);

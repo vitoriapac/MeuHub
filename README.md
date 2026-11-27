@@ -159,7 +159,9 @@ Ao registrar uma compra, também é possível associar uma despesa existente ain
 
 Em compras parciais, escolha os itens da sessão antes de confirmar. O MeuHub avisa se os itens já foram usados em outra compra ou se há despesa sem vínculo com mesmo valor, data e conta; é possível associar a despesa ou confirmar uma nova compra. Se um item selecionado ou o lançamento escolhido mudar enquanto a tela estiver aberta, reabra a operação para conferir.
 
-Na aba **Projetos**, crie agrupamentos com identidade própria, situação e datas opcionais. Vincule tarefas, metas, notas e despesas existentes sem copiá-las. Arquivar ou excluir o projeto preserva os itens; projetos excluídos podem ser recuperados da Lixeira. Os agrupamentos antigos por nome continuam disponíveis em Tarefas e não são convertidos automaticamente.
+Na aba **Projetos**, crie agrupamentos com identidade própria, situação e datas opcionais. Ao concluir um projeto, a data padrão é a de hoje no aparelho. Informe uma data anterior se o trabalho terminou antes. Projetos antigos sem essa informação mostram **Data de conclusão não informada** até você preencher o campo. Reabrir limpa a data da conclusão atual. Conclusões e reaberturas entram no **Histórico de alterações** em Backup, que guarda tipos de ação e horários por até 90 dias. Arquivar e restaurar preservam a data de conclusão.
+
+Vincule tarefas, metas, notas e despesas existentes sem copiá-las. Arquivar ou excluir o projeto preserva os itens; projetos excluídos podem ser recuperados da Lixeira. Os agrupamentos antigos por nome continuam disponíveis em Tarefas e não são convertidos automaticamente.
 
 ### Conferência de backup e revisão
 
@@ -171,7 +173,7 @@ Em **Lembretes → Conferência financeira**, vincule contas de pagamento a cont
 
 A conferência também oferece acesso aos lançamentos do mês ainda não marcados como conferidos. Na previsão até o próximo recebimento, contas fixas sem vínculo que vencem no período são indicadas com acesso à conferência. Em compromissos futuros, cada mês mostra subtotais por tipo.
 
-Na revisão semanal, projetos sem próximo passo ou com passo indisponível são destacados e podem ser ocultados até recarregar a página. As notas com revisão próxima mostram projetos e tarefas diretamente vinculados e permitem reagendar ou arquivar. A rotina noturna mostra a carga de amanhã em relação à capacidade. Em Backup, o roteiro de ensaio oferece um registro manual por conta neste navegador; ele não é sincronizado nem comprova que a restauração funcionou.
+Na revisão semanal, projetos sem próximo passo disponível oferecem ações para escolher uma tarefa vinculada, marcar uma data de revisão ou arquivar. Ao marcar uma data futura, o projeto sai das pendências até o dia escolhido. A data pode ser alterada ou removida em **Editar projeto**. Projetos com próximo passo disponível continuam acessíveis na revisão. As notas com revisão próxima mostram projetos e tarefas diretamente vinculados e permitem reagendar ou arquivar. A rotina noturna mostra a carga de amanhã em relação à capacidade. Em Backup, o roteiro de ensaio oferece um registro manual por conta neste navegador; ele não é sincronizado nem comprova que a restauração funcionou.
 
 O roteiro de recuperação entre aparelhos usa uma conta exclusiva de teste e dados fictícios. Consulte o [ensaio de recuperação](tasks/ensaio-recuperacao.md).
 

@@ -61,6 +61,8 @@ function merge3(b,l,r,conflicts,path=[]){
  if(l&&r&&typeof l==='object'&&typeof r==='object'&&!Array.isArray(l)&&!Array.isArray(r)){
   const o={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const bi=b&&typeof b==='object'?b[k]:undefined,li=l[k],ri=r[k];
    if(!(k in r)){if(!(bi!==undefined&&jeq(bi,li)))o[k]=li}else if(!(k in l)){if(!(bi!==undefined&&jeq(bi,ri)))o[k]=ri}else if(k==='updatedAt'&&l.id===r.id&&typeof l.b==='string'&&typeof r.b==='string'&&Number.isFinite(li)&&Number.isFinite(ri))o[k]=Math.max(li,ri);else o[k]=merge3(bi,li,ri,conflicts,[...path,k])});
+  // A reabertura invalida a data da conclusão mesmo se outro aparelho a corrigiu.
+  if(path.length===2&&path[0]==='projects'&&o.status==='active')delete o.completedOn;
   return o}
  if(conflicts)conflicts.push({path,local:l,remote:r});return l}
 function conflictTarget(path){
@@ -88,7 +90,7 @@ function conflictResolve(id,remote){
 function conflictPanel(){
  const items=SY.conflicts||[];if(!items.length)return '';
  return '<section><h3>Alterações para conferir ('+items.length+')</h3><p>O mesmo campo mudou em dois aparelhos. O valor local foi mantido na mesclagem. As versões completas estão em Backup; esta conferência fica neste aparelho.</p>'+items.map(c=>{
-  const target=conflictTarget(c.path),changed=!target||!jeq(target.parent[target.key],c.local),labels={tasks:'Tarefas',notes:'Notas',fin:'Finanças',tx:'Lançamentos',t:'Título',b:'Texto',v:'Valor',focus:'Foco do dia',events:'Agenda',due:'Prazo',hd:'Data planejada',done:'Concluído'},label=c.path.map(p=>typeof p==='object'?'Item '+p.id:(labels[p]||p)).join(' → '),show=v=>PRIV?'Conteúdo oculto':esc(typeof v==='string'?v:JSON.stringify(v));
+  const target=conflictTarget(c.path),changed=!target||!jeq(target.parent[target.key],c.local),labels={tasks:'Tarefas',notes:'Notas',fin:'Finanças',tx:'Lançamentos',t:'Título',b:'Texto',v:'Valor',focus:'Foco do dia',events:'Agenda',due:'Prazo',hd:'Data planejada',done:'Concluído',projects:'Projetos',completedOn:'Data de conclusão',reviewDate:'Data de revisão'},label=c.path.map(p=>typeof p==='object'?'Item '+p.id:(labels[p]||p)).join(' → '),show=v=>PRIV?'Conteúdo oculto':esc(typeof v==='string'?v:JSON.stringify(v));
   return '<details><summary>'+esc(label)+'</summary><p data-priv-text><strong>Local no conflito:</strong> '+show(c.local)+'</p><p data-priv-text><strong>Recebido:</strong> '+show(c.remote)+'</p>'+(changed?'<p>O campo mudou ou o item foi removido. Abra a área de origem para conferir o valor atual.</p>':'')+'<div class="bar"><button class="pill" data-a="conflict-local" data-id="'+esc(c.id)+'">Manter valor atual</button><button class="pill" data-a="conflict-remote" data-id="'+esc(c.id)+'" '+(changed?'disabled':'')+'>Usar valor recebido</button></div></details>';
  }).join('')+'</section>';
 }

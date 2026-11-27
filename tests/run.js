@@ -1107,8 +1107,114 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
     ['próximo passo do projeto e revisão de nota entram no planejamento', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{S.tasks=[{id:'t',t:'Ligar',done:false,p:'m'}];S.projects=[{id:'p',t:'Casa',status:'active',refs:[{id:'tk:t'},{id:'nt:n'}]}];S.notes=[{id:'n',t:'Ideia',b:'',c:'p'}];S.view='projetos';render();document.querySelector('[data-a=project-next]').click();S.view='notas';render();const input=document.querySelector('[data-note-review=n]');input.value=T;input.dispatchEvent(new Event('change',{bubbles:true}));const guide=reviewGuide(),valid=validBackup(pick());S.tasks[0].done=true;const done=reviewGuide();return {guide,valid,done,date:S.notes[0].reviewDate,next:S.projects[0].nextTask}})()`);assert.match(r.guide,/Próximo: Ligar/);assert.match(r.guide,/Projeto: Casa/);assert.match(r.guide,/Reagendar/);assert.match(r.done,/Próximo passo indisponível/);assert.ok(r.valid&&r.date);assert.strictEqual(r.next,'t');
     }],
-    ['revisão adia projeto sem modificar os dados', async () => {
-      await fresh();await login('A');const r=await ev(`(()=>{S.projects=[{id:'p',t:'Reforma',status:'active',refs:[]}];S.view='hoje';render();const b=document.querySelector('[data-a=review-project-later]');b.click();return {hidden:!reviewGuide().includes('Reforma'),project:S.projects[0],differentWeek:reviewGuide(ds(add(today,14))).includes('Reforma')}})()`);assert.ok(r.hidden&&r.differentWeek);assert.strictEqual(r.project.t,'Reforma');assert.deepStrictEqual(r.project.refs,[]);
+    ['revisão de projetos grava a data com o primeiro clique e volta no dia marcado', async () => {
+      await fresh();await login('A');
+      await ev(`(()=>{
+        S.tasks=[{id:'blocked',t:'Aguardando',wait:true,waitReviewDate:T},{id:'ready',t:'Medir a sala'}];
+        S.projects=[{id:'p',t:'Reforma',status:'active',nextTask:'blocked',refs:[{id:'tk:blocked'},{id:'tk:ready'}]},{id:'q',t:'Outro projeto',status:'active',refs:[]}];
+        S.view='hoje';render();
+        for(const selector of ['#weekly-review','[data-review-guide]','#review-project-p','#review-project-date-p','#review-project-date-q'])document.querySelector(selector).open=true;
+        window.projectReviewForm=document.querySelector('[data-project-review=p]');
+        dtUp(window.projectReviewForm);
+        dtSet(document.querySelector('[data-project-review=q]').elements.reviewDate,ds(add(today,3)));
+        window.projectReviewForm.elements.reviewDate._dtText.focus();
+      })()`);
+      const initial=await ev(`({day:ds(add(today,2)),firstInput:dtBR(ds(add(today,1))),input:dtBR(ds(add(today,2))),choices:[...document.querySelectorAll('[data-review-project=p] [data-a=project-next]')].map(b=>b.dataset.ref)})`);
+      assert.deepStrictEqual(initial.choices,['ready']);
+      await b.send('Input.insertText',{text:initial.firstInput});
+      await b.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      await b.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      assert.ok(await ev(`projectReviewForm.isConnected&&document.activeElement===projectReviewForm.querySelector('button:not(.dtb)')&&!S.projects[0].reviewDate`));
+      await ev(`projectReviewForm.elements.reviewDate._dtText.focus();projectReviewForm.elements.reviewDate._dtText.select()`);
+      await b.send('Input.insertText',{text:initial.input});
+      const pos=await ev(`(()=>{const button=projectReviewForm.querySelector('button:not(.dtb)');button.scrollIntoView({block:'center',behavior:'instant'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      await b.send('Input.dispatchMouseEvent',{type:'mousePressed',button:'left',clickCount:1,...pos});
+      await b.send('Input.dispatchMouseEvent',{type:'mouseReleased',button:'left',clickCount:1,...pos});
+      assert.ok(await ev(`!document.querySelector('[data-review-project=p]')&&document.querySelector('[data-review-guide]').open&&document.querySelector('#review-project-date-q').open&&document.querySelector('[data-project-review=q]').elements.reviewDate.value===ds(add(today,3))`));
+      await open();
+      const resumed=await ev(`(()=>{
+        const p=S.projects.find(x=>x.id==='p'),date=p.reviewDate,day=T,clock=today;
+        S.view='hoje';render();
+        const hidden=!document.querySelector('[data-review-project=p]');
+        try{
+          today=new Date(date+'T12:00');T=date;render();
+          const card=document.querySelector('[data-review-project=p]');
+          const due=card?.textContent.includes('Próximo passo indisponível');
+          card?.querySelector('[data-a=project-next][data-ref=ready]').click();
+          T=day;today=clock;render();
+          const withNext=document.querySelector('[data-review-project=p]')?.textContent.includes('Próximo: Medir a sala');
+          S.tasks.find(t=>t.id==='ready').done=true;
+          T=date;today=new Date(date+'T12:00');render();
+          document.querySelector('[data-review-project=p] [data-a=project-archive]').click();
+          return {date,hidden,due,withNext,archived:S.projects[0].archived,next:S.projects[0].nextTask};
+        }finally{T=day;today=clock}
+      })()`);
+      assert.deepStrictEqual(resumed,{date:initial.day,hidden:true,due:true,withNext:true,archived:true,next:'ready'});
+    }],
+    ['histórico de projetos conserva datas reais e respeita projetos antigos', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        const actual=ds(add(today,-3)),deadline=ds(add(today,-10));
+        S.projects=[{id:'legacy',t:'Antigo',status:'done',end:deadline,refs:[]},{id:'active',t:'Novo',status:'active',end:deadline,refs:[]}];
+        S.history=[];S.view='projetos';render();
+        const get=id=>S.projects.find(p=>p.id===id),card=id=>document.querySelector('[data-project="'+id+'"]');
+        const edit=(id,status,date)=>{
+          const f=card(id).querySelector('[data-project-edit]'),select=f.elements.status;select.value=status;select.dispatchEvent(new Event('change',{bubbles:true}));
+          if(date)dtSet(f.elements.completedOn,date);
+          f.requestSubmit();
+        };
+        const initial=card('legacy').textContent.includes('Data de conclusão não informada');
+        edit('legacy','done');
+        const stillUnknown=!Object.hasOwn(get('legacy'),'completedOn');
+        edit('legacy','done',actual);
+        const corrected=get('legacy').completedOn===actual&&card('legacy').textContent.includes(dtBR(actual));
+        edit('active','done',ds(add(today,1)));
+        const futureRejected=get('active').status==='active'&&!get('active').completedOn;
+        dtSet(card('active').querySelector('[name=completedOn]'),'');
+        const write=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v){if(k==='hub-v1')throw Error('armazenamento indisponível');return write.call(this,k,v)};
+        try{edit('active','done',actual)}finally{Storage.prototype.setItem=write}
+        const failedSave=get('active').status==='active'&&!S.history.length&&card('active').querySelector('[name=completedOn]').value===actual;
+        dtSet(card('active').querySelector('[name=completedOn]'),'');
+        edit('active','done');
+        const first=get('active').completedOn;
+        card('active').querySelector('[data-a=project-archive]').click();
+        S.view='arquivados';render();
+        const archived=document.querySelector('#main').innerText.includes('Concluído em '+dtBR(T));
+        document.querySelector('[data-a=project-archive][data-id=active]').click();
+        S.view='projetos';render();
+        const restored=get('active').completedOn===first;
+        edit('active','active');
+        const reopened=!Object.hasOwn(get('active'),'completedOn');
+        edit('active','done',actual);
+        const project=get('active'),exported=JSON.parse(selectJSON(['projects'])).areas.projects.find(p=>p.id==='active');
+        return {initial,stillUnknown,corrected,futureRejected,failedSave,archived,restored,reopened,first,today:T,actual,deadline,project,exported,history:S.history.map(e=>e.type)};
+      })()`);
+      for(const key of ['initial','stillUnknown','corrected','futureRejected','failedSave','archived','restored','reopened'])assert.ok(r[key],key);
+      assert.strictEqual(r.first,r.today);assert.strictEqual(r.project.end,r.deadline);assert.strictEqual(r.project.completedOn,r.actual);
+      assert.deepStrictEqual(r.exported,r.project);
+      assert.deepStrictEqual(r.history.sort(),['projectArchive','projectComplete','projectComplete','projectReopen','projectRestore']);
+      await open();
+      assert.deepStrictEqual(await ev(`S.projects.find(p=>p.id==='active')`),r.project);
+    }],
+    ['datas de projetos são validadas no backup e preservadas na mesclagem', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        const date=ds(add(today,-2)),revision=ds(add(today,3));
+        const base={tasks:[],events:[],projects:[{id:'p',t:'Obra',status:'active',refs:[]}]},project=base.projects[0];
+        const pack=x=>({...base,projects:[{...project,...x}]});
+        const completed=pack({status:'done',completedOn:date});
+        const merged=merge3(base,completed,pack({t:'Reforma',reviewDate:revision}),[]);
+        const correction=pack({status:'done',completedOn:T}),reopened=pack({status:'active'});
+        const concurrent=[merge3(completed,reopened,correction,[]),merge3(completed,correction,reopened,[])];
+        const conflicts=[],bothDone=merge3(base,completed,correction,conflicts);
+        const dateConflict=bothDone.projects[0].completedOn===date&&conflicts.some(c=>c.path.at(-1)==='completedOn'&&c.local===date&&c.remote===T);
+        return {date,revision,project:merged.projects[0],valid:validBackup(merged),legacy:validBackup(pack({status:'done'})),dateConflict,
+          malformed:[pack({status:'done',completedOn:'2026-02-31'}),pack({reviewDate:123}),pack({reviewDate:'2026-13-01'}),pack({completedOn:date})].map(validBackup),
+          reopened:concurrent.every(m=>validBackup(m)&&m.projects[0].status==='active'&&!Object.hasOwn(m.projects[0],'completedOn'))};
+      })()`);
+      assert.ok(r.valid&&r.legacy&&r.reopened&&r.dateConflict);assert.deepStrictEqual(r.malformed,[false,false,false,false]);
+      assert.deepStrictEqual(r.project,{id:'p',t:'Reforma',status:'done',completedOn:r.date,reviewDate:r.revision,refs:[]});
     }],
     ['Hoje abre com tarefas no modo somente local sem foco ativo', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{const uid=SY.uid;SY.uid=undefined;focusTask=null;S.tasks=[{id:'local',t:'Tarefa local',done:false,p:'m',hd:T}];const html=hoje();SY.uid=uid;return html})()`);assert.match(r,/Tarefa local/);
@@ -1150,7 +1256,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       await fresh();await login('A');const r=await ev(`(()=>{S.history=[];S.tasks=[{id:'t',t:'Nome privado',done:false,p:'m'}];S.view='tarefas';render();document.querySelector('[data-a=deltk][data-id=t]').click();const bin=S.trash.find(x=>x.id==='tk:t');trashRestore(bin.b);return {tasks:S.tasks.length,events:auditRead()}})()`);assert.strictEqual(r.tasks,1);assert.ok(r.events.some(x=>x.type==='trashRestore'));assert.ok(!JSON.stringify(r.events).includes('Nome privado'));
     }],
     ['backup restaura projetos e arquivo antigo não mantém projetos anteriores', async () => {
-      await fresh();await login('A');const r=await ev(`(async()=>{S.projects=[{id:'p',t:'Projeto',status:'active',start:'',end:'',archived:false,refs:[{id:'tk:t'}]}];S.tasks=[{id:'t',t:'Tarefa',done:false,p:'m'}];const data=JSON.stringify(pick());S.projects=[];S.view='backup';render();async function restore(text){const f=document.querySelector('#bkfile'),dt=new DataTransfer();dt.items.add(new File([text],'backup.json',{type:'application/json'}));f.files=dt.files;f.dispatchEvent(new Event('change',{bubbles:true}));await ${backupDecision}}await restore(data);const saved=JSON.parse(JSON.stringify(S.projects));await restore(JSON.stringify({tasks:[],events:[]}));return {saved,after:S.projects,msg:document.querySelector('#bkmsg').textContent}})()`);assert.strictEqual(r.saved[0].id,'p');assert.deepStrictEqual(r.saved[0].refs,[{id:'tk:t'}]);assert.deepStrictEqual(r.after,[]);assert.match(r.msg,/restaurado/i);
+      await fresh();await login('A');const r=await ev(`(async()=>{S.projects=[{id:'p',t:'Projeto',status:'done',start:'',end:'',archived:false,completedOn:T,reviewDate:ds(add(today,2)),refs:[{id:'tk:t'}]}];S.tasks=[{id:'t',t:'Tarefa',done:false,p:'m'}];const data=JSON.stringify(pick());S.projects=[];S.view='backup';render();async function restore(text){const f=document.querySelector('#bkfile'),dt=new DataTransfer();dt.items.add(new File([text],'backup.json',{type:'application/json'}));f.files=dt.files;f.dispatchEvent(new Event('change',{bubbles:true}));await ${backupDecision}}await restore(data);const saved=JSON.parse(JSON.stringify(S.projects));await restore(JSON.stringify({tasks:[],events:[]}));return {saved,completedOn:T,reviewDate:ds(add(today,2)),after:S.projects,msg:document.querySelector('#bkmsg').textContent}})()`);assert.strictEqual(r.saved[0].id,'p');assert.deepStrictEqual(r.saved[0].refs,[{id:'tk:t'}]);assert.strictEqual(r.saved[0].completedOn,r.completedOn);assert.strictEqual(r.saved[0].reviewDate,r.reviewDate);assert.deepStrictEqual(r.after,[]);assert.match(r.msg,/restaurado/i);
     }],
     ['backup restaura instâncias de modelos de tarefa independentes', async () => {
       await fresh();await login('A');const r=await ev(`(async()=>{S.tasks=[];S.view='tarefas';render();document.querySelector('#task-template').requestSubmit();document.querySelector('#task-template').requestSubmit();const expected=S.tasks.map(t=>({id:t.id,sub:t.sub.map(x=>x.id)})),data=JSON.stringify(pick());S.tasks=[];S.view='backup';render();const f=document.querySelector('#bkfile'),dt=new DataTransfer();dt.items.add(new File([data],'backup.json',{type:'application/json'}));f.files=dt.files;f.dispatchEvent(new Event('change',{bubbles:true}));await ${backupDecision};return {expected,actual:S.tasks.map(t=>({id:t.id,sub:t.sub.map(x=>x.id)})),msg:document.querySelector('#bkmsg').textContent}})()`);assert.deepStrictEqual(r.actual,r.expected);assert.notStrictEqual(r.actual[0].id,r.actual[1].id);assert.notStrictEqual(r.actual[0].sub[0],r.actual[1].sub[0]);assert.match(r.msg,/restaurado/i);
