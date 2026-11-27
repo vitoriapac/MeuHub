@@ -1,6 +1,7 @@
 // telas (V), render(), listeners centrais de clique/envio e inicialização
 /* paginação: listas longas mostram um bloco e o resto sob demanda */
 let PG={},PGV='';
+let contextReviewChanged=false;
 const NOTE_DRAFTS={};
 
 const TASK_DRAFT_FIELDS=['t','due','p','dur','tg','pj','rc','wait','waitFor','waitReviewDate'];
@@ -261,7 +262,20 @@ function positionAgendaWeek(previous){
  agendaWeekAnchor='';
 }
 
-function renderKeepDraft(opts){const key=f=>f.id?'id:'+f.id:f.dataset.shoppingForm?'shopping:'+f.dataset.shoppingForm:f.dataset.shoppingEdit?'edit:'+f.dataset.shoppingEdit+':'+f.dataset.item:'';const forms=PGV===S.view?[...document.querySelectorAll('#main form')].filter(f=>f.id!=='ftk').map(f=>({key:key(f),values:[...f.elements].filter(x=>x.name&&!/^(checkbox|radio|file|submit|button)$/i.test(x.type||'')&&(x.tagName==='SELECT'?x.value!==(([...x.options].find(o=>o.defaultSelected)||x.options[0])||{}).value:x.value!==x.defaultValue)).map(x=>[x.name,x.value])})).filter(x=>x.key&&x.values.length):[];render(opts);forms.forEach(d=>{const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);if(f)d.values.forEach(([name,value])=>{const x=f.elements.namedItem(name);if(x)x.value=value})})}
+function renderKeepDraft(opts){
+ const key=f=>{
+  const {shoppingForm,shoppingEdit,item,projectEdit,projectLink}=f.dataset;
+  if(f.id)return 'id:'+f.id;
+  if(shoppingForm)return 'shopping:'+shoppingForm;
+  if(shoppingEdit)return 'edit:'+shoppingEdit+':'+item;
+  if(projectEdit)return 'project-edit:'+projectEdit;
+  if(projectLink)return 'project-link:'+projectLink;
+  return '';
+ };
+ const forms=PGV===S.view?[...document.querySelectorAll('#main form')].filter(f=>f.id!=='ftk').map(f=>({key:key(f),values:[...f.elements].filter(x=>x.name&&!/^(checkbox|radio|file|submit|button)$/i.test(x.type||'')&&(x.tagName==='SELECT'?x.value!==(([...x.options].find(o=>o.defaultSelected)||x.options[0])||{}).value:x.value!==x.defaultValue)).map(x=>[x.name,x.value])})).filter(x=>x.key&&x.values.length):[];
+ render(opts);
+ forms.forEach(d=>{const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);if(f)d.values.forEach(([name,value])=>{const x=f.elements.namedItem(name);if(x)x.value=value})});
+}
 function revealFinanceTab(tabs=$('#main .ftabs')){
  const active=tabs?.querySelector('[aria-pressed="true"]');
  if(!active||tabs.scrollWidth<=tabs.clientWidth)return;
@@ -273,6 +287,7 @@ function revealFinanceTab(tabs=$('#main .ftabs')){
 window.addEventListener('resize',()=>revealFinanceTab());
 function render(opts){
  dayPending=false;remoteRenderPending=false;pauseArchivedFocus();
+ contextReviewChanged=false;
  if(contextNoteOrigin&&(S.view!=='notas'||contextNoteOrigin.owner!==SY.uid))contextNoteOrigin=null;
  if(S.view!=='backup'||Q){backupPending=null;backupMessage='';backupStatusGroup='copy'}
  const sameView=PGV===S.view,prevScroll=sameView?window.scrollY:0;
@@ -312,6 +327,14 @@ function render(opts){
  gateR();spSync();if(document.querySelector('[data-card=clima]'))wxEnsure();if(S.view==='financas'&&S.ftab==='inv'&&typeof invEnsureQuotes==='function')invEnsureQuotes();
  if(!opts||opts.save!==false)save();
 }
+document.addEventListener('toggle',e=>{
+ const details=e.target;
+ if(!contextReviewChanged||!details.isConnected||!details.open||!details.matches('[data-context-notes], #weekly-review, [data-review-guide]'))return;
+ const focused=document.activeElement===details.querySelector('summary');
+ renderKeepDraft({save:false});
+ const next=details.id?document.getElementById(details.id):$('[data-review-guide]');
+ if(focused)next?.querySelector('summary')?.focus({preventScroll:true});
+},true);
 const PAUSE_GUARD=new Set(['plan','review-plan','snooze','focus','fit','fitday','fit-propose','fit-confirm','rtplan','rtdeadline','dash-done']);
 function readStepEpisode(r,d){
  r.season=r.season||1;
@@ -902,19 +925,19 @@ document.addEventListener('change',e=>{
   if(!n)return;
   if(!input.validity.valid||input._dtText?.validity.customError||!projectDate(date)){toast('Informe uma data de revisão válida.');return}
   if(date===(n.reviewDate||'')&&(!date||n.revisit))return;
-  const context=input.closest('[data-context-notes]'),refocus=context&&document.activeElement===input._dtText;
   const previous=S.notes,updated={...n,reviewDate:date};
   if(date)updated.revisit=true;
   noteTouch(updated);S.notes=previous.map(note=>note===n?updated:note);
-  if(!save())S.notes=previous;
-  renderKeepDraft({save:false});
-  if(refocus){
-   const next=document.getElementById(context.id);
-   if(next){
-    dtUp(next);
-    const field=[...next.querySelectorAll('[data-note-review]')].find(x=>x.dataset.noteReview===n.id);
-    (field?._dtText||next.querySelector('summary')).focus();
-   }
+  if(!save()){S.notes=previous;dtSet(input,n.reviewDate);return}
+  if(!input.closest('[data-context-notes]')){renderKeepDraft({save:false});return}
+  // A perda de foco pode acontecer no meio de um Tab ou clique. Mantenha os controles no DOM até a próxima abertura ou renderização.
+  contextReviewChanged=true;
+  for(const row of document.querySelectorAll('#main [data-context-note]')){
+   if(row.dataset.contextNote!==n.id)continue;
+   const field=row.querySelector('[data-note-review]'),status=row.querySelector('[data-context-review-status]');
+   if(field!==input)dtSet(field,date);
+   status.textContent=contextReviewStatus(date);
+   status.classList.toggle('late',!!date&&date<=T);
   }
   return;
  }

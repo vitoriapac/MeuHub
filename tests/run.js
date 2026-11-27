@@ -140,6 +140,9 @@ async function main() {
         const note=(id,days,extra={})=>({id,t:id,b:'',g:'reforma',c:'p',reviewDate:ds(add(today,days)),...extra});
         S.notes=[note('upcoming',2),note('today',0),note('direct',-1),note('pinned',-2,{pin:true}),note('nearby',-2,{g:''}),note('archived',-5,{archived:true}),note('unrelated',-10,{g:''})];
         lkSet('tk:t','nt:nearby',true);S.view='projetos';render();
+        const edit=document.querySelector('[data-project-edit=p]'),link=document.querySelector('[data-project-link=p]');
+        edit.closest('details').open=true;edit.elements.t.value='Reforma em rascunho';
+        link.closest('details').open=true;link.elements.ref.value='nt:unrelated';
         const context=document.querySelector('[data-context-notes]');context.querySelector('summary').click();
         context.querySelector('[data-a=pgmore]').focus();
         return [...context.querySelectorAll('[data-context-note]')].map(row=>row.dataset.contextNote);
@@ -150,17 +153,47 @@ async function main() {
       const expanded=await ev(`(()=>{
         const context=document.querySelector('[data-context-notes]');
         const rows=[...context.querySelectorAll('[data-context-note]')];
-        return {ids:rows.map(row=>row.dataset.contextNote),reasons:rows.map(row=>row.querySelector('small').textContent),open:context.open,focus:document.activeElement.dataset.id};
+        const edit=document.querySelector('[data-project-edit=p]'),link=document.querySelector('[data-project-link=p]');
+        return {ids:rows.map(row=>row.dataset.contextNote),reasons:rows.map(row=>row.querySelector('small').textContent),open:context.open,focus:document.activeElement.dataset.id,
+          projectDraft:[edit.id,edit.closest('details').open,edit.elements.t.value,S.projects[0].t],linkDraft:[link.id,link.closest('details').open,link.elements.ref.value]};
       })()`);
       assert.deepEqual(expanded.ids,['direct','pinned','nearby','today','upcoming']);
       assert.deepEqual(expanded.reasons,['Ligação direta','Etiqueta em comum','Ligação por tarefa','Etiqueta em comum','Ligação direta']);
       assert.ok(expanded.open);assert.strictEqual(expanded.focus,'nt:today');
+      assert.deepEqual(expanded.projectDraft,['',true,'Reforma em rascunho','Reforma']);
+      assert.deepEqual(expanded.linkDraft,['',true,'nt:unrelated']);
       assert.ok(await ev(`(()=>{
         document.activeElement.click();
         document.querySelector('[data-lid="nt:today"] [data-a=context-note-back]').click();
         const context=document.querySelector('[data-context-notes]');
         return S.view==='projetos'&&context.open&&context.querySelectorAll('[data-context-note]').length===5&&document.activeElement.dataset.id==='nt:today';
       })()`));
+    }],
+    ['notas contextuais salvam a data ao sair com Tab ou clicar em Fixar aqui', async () => {
+      await fresh();await login('A');
+      await ev(`(()=>{
+        S.tasks=[{id:'t',t:'Pedir orçamento',tg:'reforma',p:'m'}];
+        S.notes=[{id:'n',t:'Materiais',b:'',g:'reforma',c:'p',reviewDate:T},{id:'m',t:'Pintura',b:'',g:'reforma',c:'p',reviewDate:ds(add(today,10))}];
+        S.view='tarefas';S.filter='all';render();document.querySelector('[data-context-notes]').open=true;
+      })()`);
+      const enterDate=async days=>{
+        const date=await ev(`(()=>{const input=document.querySelector('[data-note-review=n]')._dtText;input.focus();input.select();return dtBR(ds(add(today,${days})))})()`);
+        await b.send('Input.insertText',{text:date});
+        return date;
+      };
+      const firstDate=await enterDate(20);
+      for(const type of ['keyDown','keyUp'])await b.send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      const tab=await ev(`({date:dtBR(S.notes[0].reviewDate),focus:document.activeElement.dataset.a,status:document.querySelector('[data-context-note=n] [data-context-review-status]').textContent})`);
+      assert.deepEqual(tab,{date:firstDate,focus:'context-pin',status:'Revisão agendada'});
+      await ev(`document.querySelector('[data-context-notes] summary').click()`);
+      await ev(`document.querySelector('[data-context-notes] summary').click()`);
+      await waitFor(`document.querySelector('[data-context-note]').dataset.contextNote==='m'`, 'ordem das notas ao reabrir o contexto');
+
+      const nextDate=await enterDate(-20);
+      const {x,y}=await ev(`(()=>{const button=document.querySelector('[data-context-note=n] [data-a=context-pin]');button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      for(const type of ['mousePressed','mouseReleased'])await b.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+      const mouse=await ev(`({date:dtBR(S.notes[0].reviewDate),pinned:lkOf('tk:t').includes('nt:n'),reason:document.querySelector('[data-context-note=n] small').textContent,status:document.querySelector('[data-context-note=n] [data-context-review-status]').textContent})`);
+      assert.deepEqual(mouse,{date:nextDate,pinned:true,reason:'Ligação direta',status:'Revisão vencida'});
     }],
     ['notas contextuais reagendam a nota original e preservam rascunho, origem e backup', async () => {
       await fresh();await login('A');
