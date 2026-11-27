@@ -625,6 +625,61 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       await ev('fbLogout()');await waitFor('!FB.on','sair B');await login('A');
       assert.ok(await ev(`(()=>{S.view='financas';S.ftab='analise';render({save:false});return $('[data-purchase-hypotheses]').textContent.includes('Só na conta A')&&!$('[data-purchase-hypotheses]').textContent.includes('Compra temporária')})()`));
     }],
+    ['hipóteses de compra preservam a lista quando o navegador impede a leitura', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.view='financas';S.ftab='analise';render({save:false});
+        const key=localDraftKey('purchase-hypotheses'),get=Storage.prototype.getItem;
+        const f=$('#purchase-simulator'),h=$('#purchase-hypothesis');
+        const list=$('[data-purchase-hypotheses]'),status=$('[data-purchase-hypothesis-status]');
+        f.closest('details').open=true;f.elements.amount.value='100';h.elements.name.value='Original';h.requestSubmit();
+        const original=localStorage.getItem(key);
+        localStorage.setItem(key,'{');h.requestSubmit();
+        const staleDiscard=list.querySelector('[data-a=purchase-hypothesis-clear]');
+        localStorage.setItem(key,original);
+        Storage.prototype.getItem=function(k){if(k===key)throw new DOMException('Bloqueado','SecurityError');return get.call(this,k)};
+        let blocked;
+        try{
+          staleDiscard.click();
+          const staleSafe=get.call(localStorage,key)===original;
+          h.elements.name.value='Temporária';h.requestSubmit();
+          blocked={discard:!!list.querySelector('[data-a=purchase-hypothesis-clear]'),message:status.textContent,
+            visible:list.textContent,unchanged:get.call(localStorage,key)===original,staleSafe};
+          list.querySelector('[data-a=purchase-hypothesis-clear]')?.click();
+          blocked.safe=get.call(localStorage,key)===original;
+        }finally{Storage.prototype.getItem=get}
+        list.querySelector('[data-a=purchase-hypothesis-retry]')?.click();
+        return {blocked,recovered:JSON.parse(localStorage.getItem(key))?.map(x=>x.name),name:h.elements.name.value};
+      })()`);
+      assert.ok(!r.blocked.discard&&r.blocked.unchanged&&r.blocked.safe&&r.blocked.staleSafe);
+      assert.match(r.blocked.message,/acesso/i);assert.match(r.blocked.visible,/Temporária/);
+      assert.deepStrictEqual(r.recovered,['Temporária','Original']);assert.strictEqual(r.name,'Temporária');
+    }],
+    ['hipóteses de compra recuperam quota preservando remoções e inclusões de outra aba', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.view='financas';S.ftab='analise';render({save:false});
+        const key=localDraftKey('purchase-hypotheses'),set=Storage.prototype.setItem;
+        const f=$('#purchase-simulator'),h=$('#purchase-hypothesis');
+        const list=$('[data-purchase-hypotheses]'),status=$('[data-purchase-hypothesis-status]');
+        f.closest('details').open=true;f.elements.amount.value='100';
+        for(const name of ['B','A']){h.elements.name.value=name;h.requestSubmit()}
+        const [a,b]=JSON.parse(localStorage.getItem(key));
+        let temporary;
+        try{
+          Storage.prototype.setItem=function(k,v){if(k===key)throw new DOMException('quota','QuotaExceededError');return set.call(this,k,v)};
+          h.elements.name.value='C';h.requestSubmit();
+          const removeB=[...list.querySelectorAll('[data-a=purchase-hypothesis-remove]')].find(button=>button.dataset.id===b.id);removeB.click();
+          temporary=status.textContent;
+        }finally{Storage.prototype.setItem=set}
+        localStorage.setItem(key,JSON.stringify([{...a,id:'outra-aba',name:'D'},b]));
+        h.elements.name.value='E';h.requestSubmit();
+        return {temporary,persisted:JSON.parse(localStorage.getItem(key)).map(x=>x.name),visible:list.textContent};
+      })()`);
+      assert.match(r.temporary,/enquanto esta página estiver aberta/i);
+      assert.deepStrictEqual(r.persisted,['E','C','D']);
+      for(const name of r.persisted)assert.ok(r.visible.includes(name));
+    }],
     ['hipóteses de compra mostram dados ilegíveis e respeitam a privacidade em 320 px', async () => {
       await fresh();await login('A');
       await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});

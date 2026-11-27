@@ -9,12 +9,9 @@ const TASK_DRAFT_FIELDS=['t','due','p','dur','tg','pj','rc','wait','waitFor','wa
 const localDraftFallback=new Map();
 const localDraftKey=(form,id)=>JSON.stringify(['hub-draft',SY.uid||null,form,...(id===undefined?[]:[id])]);
 const taskDraftKey=()=>localDraftKey('task-create');
-function readLocalDraft(key,unreadable=null){
+function readLocalDraft(key){
  if(localDraftFallback.has(key))return localDraftFallback.get(key);
- try{
-  const raw=localStorage.getItem(key);
-  return raw===null?null:JSON.parse(raw)??unreadable;
- }catch(e){return unreadable}
+ try{return JSON.parse(localStorage.getItem(key))}catch(e){return null}
 }
 function writeLocalDraft(key,draft){
  try{
@@ -478,6 +475,7 @@ const CLICK_EARLY={
  'purchase-hypothesis-open':(b,id)=>openPurchaseHypothesis(b,id),
  'purchase-hypothesis-remove':(b,id)=>removePurchaseHypothesis(b,id),
  'purchase-hypothesis-clear':b=>removePurchaseHypothesis(b),
+ 'purchase-hypothesis-retry':retryPurchaseHypotheses,
  'finance-distinct':(b,id,e)=>{
   e.preventDefault();
   const group=shoppingReviewGroups().find(g=>g.key===b.dataset.key);

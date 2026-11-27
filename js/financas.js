@@ -100,53 +100,84 @@ function renderPurchaseComparison(form){
   <div class="cards">${summary('À vista em conta',cash,false)}${summary(params.card?'Opção no cartão':'Opção configurada',choice,params.card)}</div>`;
  }catch(err){out.textContent=err.message}
 }
+const purchaseHypothesisChanges=new Map();
 function purchaseHypothesesState(){
- const key=localDraftKey('purchase-hypotheses'),data=readLocalDraft(key,false);
+ const key=localDraftKey('purchase-hypotheses');
+ const changes=purchaseHypothesisChanges.get(key)||new Map();
+ let raw,data;
+ try{raw=localStorage.getItem(key)}catch(e){return {key,changes,persisted:[],error:'access'}}
+ try{data=raw===null?[]:JSON.parse(raw)}catch(e){data=null}
  const valid=x=>x&&typeof x.id==='string'&&x.id&&typeof x.name==='string'&&x.name.trim()&&x.name.length<=120&&
   typeof x.account==='string'&&x.account&&typeof x.card==='string'&&typeof x.category==='string'&&
   typeof x.date==='string'&&x.date&&dtISO(dtBR(x.date))===x.date&&Number.isSafeInteger(x.amount)&&x.amount>0&&
   Number.isInteger(x.parts)&&Number.isFinite(x.rate);
- let items=null;
- if(data===null)items=[];
- else if(Array.isArray(data)&&data.every(valid)&&new Set(data.map(x=>x.id)).size===data.length)items=data;
- return {key,items,temporary:localDraftFallback.has(key)};
+ if(!Array.isArray(data)||!data.every(valid)||new Set(data.map(x=>x.id)).size!==data.length){
+  return {key,changes,persisted:[],error:'corrupt'};
+ }
+ return {key,changes,persisted:data,error:''};
 }
-function purchaseHypothesesNotice({items,temporary}){
- if(!items)return 'As hipóteses guardadas estão ilegíveis. Descarte esses dados para guardar novas hipóteses.';
- return temporary?'O navegador não conseguiu guardar a lista. As alterações ficam disponíveis enquanto esta página estiver aberta.':'';
+function purchaseHypothesesItems({changes,persisted}){
+ const added=[...changes.values()].reverse().filter(Boolean);
+ return [...added,...persisted.filter(x=>!changes.has(x.id))];
 }
-function purchaseHypothesesList({items}){
- if(!items)return '<button class="pill" type="button" data-a="purchase-hypothesis-clear">Descartar dados ilegíveis</button>';
- if(!items.length)return '<p class="empty">Nenhuma hipótese guardada.</p>';
- return items.map(x=>`<div class="item purchase-hypothesis-row">
+function persistPurchaseHypotheses(state,clearCorrupt=false){
+ const {key,changes,error}=state;
+ // Retém as operações por ID para aplicá-las aos dados mais recentes na próxima tentativa.
+ if(changes.size)purchaseHypothesisChanges.set(key,changes);
+ else purchaseHypothesisChanges.delete(key);
+ if(error&&!(clearCorrupt&&error==='corrupt'))return false;
+ if(!changes.size&&!clearCorrupt)return true;
+ const items=purchaseHypothesesItems(state);
+ try{
+  if(items.length)localStorage.setItem(key,JSON.stringify(items));
+  else localStorage.removeItem(key);
+  purchaseHypothesisChanges.delete(key);
+  return true;
+ }catch(e){return false}
+}
+function purchaseHypothesesNotice({error,changes}){
+ const notice=error==='access'?'O navegador impediu o acesso às hipóteses guardadas.':
+  error==='corrupt'?'As hipóteses guardadas estão ilegíveis. Descarte esses dados para guardar novas hipóteses.':'';
+ if(!changes.size)return notice;
+ const temporary='As alterações ficam disponíveis enquanto esta página estiver aberta.';
+ return (notice||'O navegador não conseguiu guardar a lista.')+' '+temporary;
+}
+function purchaseHypothesesList(state){
+ const items=purchaseHypothesesItems(state);
+ const controls=state.error==='corrupt'?'<button class="pill" type="button" data-a="purchase-hypothesis-clear">Descartar dados ilegíveis</button>':
+  state.error||state.changes.size?'<button class="pill" type="button" data-a="purchase-hypothesis-retry">Tentar novamente</button>':'';
+ const rows=items.map(x=>`<div class="item purchase-hypothesis-row">
  <div class="t"><strong>${esc(x.name)}</strong><small>${BRL(x.amount/100)} · ${dtBR(x.date)}</small></div>
  <div class="purchase-hypothesis-actions">
  <button class="pill" type="button" data-a="purchase-hypothesis-open" data-id="${esc(x.id)}" aria-label="Abrir ${esc(x.name)}">Abrir</button>
  <button class="pill" type="button" data-a="purchase-hypothesis-remove" data-id="${esc(x.id)}" aria-label="Remover ${esc(x.name)}">Remover</button>
  </div>
  </div>`).join('');
+ return (controls?`<div class="bar">${controls}</div>`:'')+(rows||(!state.error?'<p class="empty">Nenhuma hipótese guardada.</p>':''));
 }
-function updatePurchaseHypotheses(panel,state,message){
+function updatePurchaseHypotheses(panel,state,message=''){
  panel.querySelector('[data-purchase-hypotheses]').innerHTML=purchaseHypothesesList(state);
- panel.querySelector('[data-purchase-hypothesis-status]').textContent=purchaseHypothesesNotice(state)||message||'';
+ panel.querySelector('[data-purchase-hypothesis-status]').textContent=[message,purchaseHypothesesNotice(state)].filter(Boolean).join(' ');
 }
 function savePurchaseHypothesis(form){
- const panel=form.closest('details'),state=purchaseHypothesesState();
+ const panel=form.closest('details');
  const status=panel.querySelector('[data-purchase-hypothesis-status]');
- if(!state.items){updatePurchaseHypotheses(panel,state);return}
  const name=form.elements.name.value.trim();
  if(!name||name.length>120){status.textContent='Digite um nome de até 120 caracteres.';return}
  let params;
  try{({params}=purchaseComparison(panel.querySelector('#purchase-simulator')))}
  catch(err){status.textContent=err.message;return}
- const items=[{id:uid()+uid(),name,...params},...state.items];
- const temporary=!writeLocalDraft(state.key,items);
- updatePurchaseHypotheses(panel,{items,temporary},'Hipótese guardada.');
+ const state=purchaseHypothesesState();
+ if(state.error==='corrupt'){updatePurchaseHypotheses(panel,state);return}
+ const id=uid()+uid();
+ state.changes.set(id,{id,name,...params});
+ const saved=persistPurchaseHypotheses(state);
+ updatePurchaseHypotheses(panel,purchaseHypothesesState(),saved?'Hipótese guardada.':'');
 }
 function openPurchaseHypothesis(button,id){
  const panel=button.closest('details'),state=purchaseHypothesesState();
- const item=state.items?.find(x=>x.id===id);
- if(!item){updatePurchaseHypotheses(panel,state,'Esta hipótese foi removida.');panel.querySelector('#purchase-hypothesis input').focus();return}
+ const item=purchaseHypothesesItems(state).find(x=>x.id===id);
+ if(!item){updatePurchaseHypotheses(panel,state,state.error?'':'Esta hipótese foi removida.');focusPurchaseHypotheses(panel);return}
  const form=panel.querySelector('#purchase-simulator'),fields=form.elements;
  for(const name of ['account','card']){
   const field=fields[name],card=name==='card';
@@ -172,14 +203,26 @@ function openPurchaseHypothesis(button,id){
 }
 function removePurchaseHypothesis(button,id){
  const panel=button.closest('details'),state=purchaseHypothesesState();
- const clearCorrupt=id===undefined;
- const found=clearCorrupt?!state.items:state.items?.some(x=>x.id===id);
- if(found){
-  const items=state.items?.filter(x=>x.id!==id)||[];
-  const temporary=!writeLocalDraft(state.key,items.length?items:null);
-  updatePurchaseHypotheses(panel,{items,temporary},clearCorrupt?'Dados ilegíveis descartados.':'Hipótese removida.');
- }else updatePurchaseHypotheses(panel,state,clearCorrupt?'':'Esta hipótese foi removida.');
- (panel.querySelector('[data-a=purchase-hypothesis-open]')||panel.querySelector('#purchase-hypothesis input')).focus();
+ let message='';
+ if(id===undefined&&state.error==='corrupt'){
+  const cleared=persistPurchaseHypotheses(state,true);
+  message=cleared?'Dados ilegíveis descartados.':'Não foi possível descartar os dados ilegíveis.';
+ }else if(id!==undefined&&purchaseHypothesesItems(state).some(x=>x.id===id)){
+  if(state.changes.has(id))state.changes.delete(id);
+  else state.changes.set(id,null);
+  if(persistPurchaseHypotheses(state))message='Hipótese removida.';
+ }else if(id!==undefined&&!state.error)message='Esta hipótese foi removida.';
+ updatePurchaseHypotheses(panel,purchaseHypothesesState(),message);
+ focusPurchaseHypotheses(panel);
+}
+function retryPurchaseHypotheses(button){
+ const panel=button.closest('details'),state=purchaseHypothesesState();
+ const saved=persistPurchaseHypotheses(state);
+ updatePurchaseHypotheses(panel,purchaseHypothesesState(),saved?'Hipóteses atualizadas.':'');
+ focusPurchaseHypotheses(panel);
+}
+function focusPurchaseHypotheses(panel){
+ (panel.querySelector('[data-purchase-hypotheses] button')||panel.querySelector('#purchase-hypothesis input')).focus();
 }
 function finInit(){const F=S.fin;F.acc=F.acc||[];F.rec=F.rec||[];F.recDismiss=F.recDismiss||[];F.rules=F.rules||[];F.tx=F.tx||[];F.bud=F.bud||{};F.goals=F.goals||[];F.prules=F.prules||[];F.split=F.split||[];F.bills=F.bills||[];F.archives=F.archives||[];if(!F.acc.length)F.acc.push({id:'main',n:'Conta principal',ty:'cc',ini:0});if(F.inv)invInit(F);return F}
 function finYearNetCents(F,year){
