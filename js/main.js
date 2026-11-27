@@ -338,7 +338,31 @@ document.addEventListener('toggle',e=>{
 function refreshWeeklyReviewItems(items){
  if(!items?.isConnected)return;
  if(weeklyReviewPress){weeklyReviewPress.items=items;return}
- items.innerHTML=weeklyReviewItems(items.dataset.weeklyReviewItems);
+ const key=node=>{
+  const date=node.querySelector('[data-note-review]');
+  return date?JSON.stringify([date.dataset.noteReview,date.defaultValue]):node.dataset.id||node.dataset.v||'empty';
+ };
+ const active=document.activeElement;
+ const activeDate=items.contains(active)&&active.closest('.dtw')?.querySelector('[data-note-review]');
+ const oldRows=new Map([...items.children].map(row=>[key(row),row]));
+ const next=document.createElement('template');
+ next.innerHTML=weeklyReviewItems(items.dataset.weeklyReviewItems);
+ const rows=[...next.content.children].map(row=>oldRows.get(key(row))||row);
+ const kept=new Set(rows);
+ for(const row of oldRows.values())if(!kept.has(row))row.remove();
+ // As linhas que mantêm a data continuam na mesma ordem relativa e ficam no DOM.
+ let after=null;
+ for(const row of rows.reverse()){
+  if(row.parentElement!==items||row.nextElementSibling!==after)items.insertBefore(row,after);
+  after=row;
+ }
+ if(activeDate&&!active.isConnected){
+  dtUp(items);
+  const date=[...items.querySelectorAll('[data-note-review]')].find(field=>field.dataset.noteReview===activeDate.dataset.noteReview);
+  const target=date?._dtText;
+  if(target){target.focus({preventScroll:true});target.setSelectionRange(active.selectionStart,active.selectionEnd)}
+  else items.closest('[data-review-guide]').querySelector('summary').focus({preventScroll:true});
+ }
 }
 document.addEventListener('pointerdown',e=>{
  if(e.target.closest('#weekly-review'))weeklyReviewPress={id:e.pointerId,items:null};
@@ -347,7 +371,7 @@ for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e
  if(weeklyReviewPress?.id!==e.pointerId)return;
  const {items}=weeklyReviewPress;
  weeklyReviewPress=null;
- // Deixe o clique terminar antes de substituir um controle da revisão semanal.
+ // Deixe o clique terminar antes de alterar a posição das linhas da revisão semanal.
  if(items)setTimeout(()=>refreshWeeklyReviewItems(items),0);
 },true);
 const PAUSE_GUARD=new Set(['plan','review-plan','snooze','focus','fit','fitday','fit-propose','fit-confirm','rtplan','rtdeadline','dash-done']);

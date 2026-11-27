@@ -219,11 +219,23 @@ async function main() {
       }})()`);
       assert.deepEqual(after,{date:future,focus:'context-pin',sameGuide:true,oldDate:false,otherVisible:true});
 
+      const clickAt=async target=>{
+        const {x,y}=await ev(`(()=>{const control=${target};control.scrollIntoView({block:'center'});const r=control.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+        for(const type of ['mousePressed','mouseReleased'])await b.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+      };
       const earlier=await enterDate(-1);
-      const {x,y}=await ev(`(()=>{const button=__openGuide.querySelector('[data-a=lkgo][data-id="nt:m"]');button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
-      for(const type of ['mousePressed','mouseReleased'])await b.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+      await clickAt(`(window.__clickedDate=__openGuide.querySelector('[data-note-review=m]')._dtText)`);
+      await waitFor(`!!__openGuide.querySelector('[data-note-review=n]')`, 'nota de volta à lista semanal');
+      assert.ok(await ev(`__clickedDate.isConnected&&document.activeElement===__clickedDate`), 'o campo clicado deve continuar com foco após a atualização');
+      const nextWeeklyDate=await ev(`__clickedDate.select();dtBR(ds(add(today,1)))`);
+      await b.send('Input.insertText',{text:nextWeeklyDate});
+      for(const type of ['keyDown','keyUp'])await b.send('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,...(type==='keyDown'?{text:'\r',unmodifiedText:'\r'}:{})});
+      assert.deepEqual(await ev(`S.notes.map(n=>dtBR(n.reviewDate))`),[earlier,nextWeeklyDate]);
+
+      const later=await enterDate(30);
+      await clickAt(`document.querySelector('[data-review-guide] [data-a=lkgo][data-id="nt:m"]')`);
       const mouse=await ev(`({date:dtBR(S.notes[0].reviewDate),opened:S.view==='notas'&&!!document.querySelector('[data-lid="nt:m"].flash')})`);
-      assert.deepEqual(mouse,{date:earlier,opened:true});
+      assert.deepEqual(mouse,{date:later,opened:true});
     }],
     ['notas contextuais reagendam a nota original e preservam rascunho, origem e backup', async () => {
       await fresh();await login('A');
