@@ -2,6 +2,7 @@
 /* paginação: listas longas mostram um bloco e o resto sob demanda */
 let PG={},PGV='';
 let contextReviewChanged=false;
+let weeklyReviewPress=null;
 const NOTE_DRAFTS={};
 
 const TASK_DRAFT_FIELDS=['t','due','p','dur','tg','pj','rc','wait','waitFor','waitReviewDate'];
@@ -329,11 +330,25 @@ function render(opts){
 }
 document.addEventListener('toggle',e=>{
  const details=e.target;
- if(!contextReviewChanged||!details.isConnected||!details.open||!details.matches('[data-context-notes], #weekly-review, [data-review-guide]'))return;
+ if(!contextReviewChanged||!details.isConnected||!details.open||!details.matches('[data-context-notes]'))return;
  const focused=document.activeElement===details.querySelector('summary');
  renderKeepDraft({save:false});
- const next=details.id?document.getElementById(details.id):$('[data-review-guide]');
- if(focused)next?.querySelector('summary')?.focus({preventScroll:true});
+ if(focused)document.getElementById(details.id)?.querySelector('summary')?.focus({preventScroll:true});
+},true);
+function refreshWeeklyReviewItems(items){
+ if(!items?.isConnected)return;
+ if(weeklyReviewPress){weeklyReviewPress.items=items;return}
+ items.innerHTML=weeklyReviewItems(items.dataset.weeklyReviewItems);
+}
+document.addEventListener('pointerdown',e=>{
+ if(e.target.closest('#weekly-review'))weeklyReviewPress={id:e.pointerId,items:null};
+},true);
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e=>{
+ if(weeklyReviewPress?.id!==e.pointerId)return;
+ const {items}=weeklyReviewPress;
+ weeklyReviewPress=null;
+ // Deixe o clique terminar antes de substituir um controle da revisão semanal.
+ if(items)setTimeout(()=>refreshWeeklyReviewItems(items),0);
 },true);
 const PAUSE_GUARD=new Set(['plan','review-plan','snooze','focus','fit','fitday','fit-propose','fit-confirm','rtplan','rtdeadline','dash-done']);
 function readStepEpisode(r,d){
@@ -939,6 +954,7 @@ document.addEventListener('change',e=>{
    status.textContent=contextReviewStatus(date);
    status.classList.toggle('late',!!date&&date<=T);
   }
+  refreshWeeklyReviewItems($('#main [data-weekly-review-items]'));
   return;
  }
  if(e.target.dataset.noteColor){const n=S.notes.find(x=>x.id===e.target.dataset.noteColor),c=e.target.value,card=e.target.closest('.note');if(n&&card&&NOTE_COLORS.some(x=>x[0]===c)){n.c=c;noteTouch(n);card.classList.remove(...NOTE_COLORS.map(x=>'c-'+x[0]));card.classList.add('c-'+c);save()}return}

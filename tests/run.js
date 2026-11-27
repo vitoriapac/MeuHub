@@ -195,6 +195,36 @@ async function main() {
       const mouse=await ev(`({date:dtBR(S.notes[0].reviewDate),pinned:lkOf('tk:t').includes('nt:n'),reason:document.querySelector('[data-context-note=n] small').textContent,status:document.querySelector('[data-context-note=n] [data-context-review-status]').textContent})`);
       assert.deepEqual(mouse,{date:nextDate,pinned:true,reason:'Ligação direta',status:'Revisão vencida'});
     }],
+    ['notas contextuais atualizam a lista da revisão semanal já aberta', async () => {
+      await fresh();await login('A');
+      await ev(`(()=>{
+        S.tasks=[{id:'t',t:'Planejar reforma',tg:'reforma',p:'m',hd:T}];
+        S.notes=[{id:'n',t:'Materiais',b:'',g:'reforma',c:'p',reviewDate:T},{id:'m',t:'Pintura',b:'',g:'outro',c:'p',reviewDate:T}];
+        S.view='hoje';S.rw=0;render();document.querySelector('[data-context-notes]').open=true;
+        document.querySelector('#weekly-review').open=true;
+        window.__openGuide=document.querySelector('[data-review-guide]');window.__openGuide.open=true;
+      })()`);
+      const enterDate=async days=>{
+        const date=await ev(`(()=>{const input=document.querySelector('[data-context-note=n] [data-note-review=n]')._dtText;input.focus();input.select();return dtBR(ds(add(today,${days})))})()`);
+        await b.send('Input.insertText',{text:date});
+        return date;
+      };
+      assert.ok(await ev(`window.__openGuide.querySelector('[data-note-review=n]').getClientRects().length>0`));
+      const future=await enterDate(30);
+      for(const type of ['keyDown','keyUp'])await b.send('Input.dispatchKeyEvent',{type,key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+      const after=await ev(`(()=>{const guide=document.querySelector('[data-review-guide]');return {
+        date:dtBR(S.notes[0].reviewDate),focus:document.activeElement.dataset.a,
+        sameGuide:guide===window.__openGuide&&guide.open&&guide.closest('#weekly-review').open,
+        oldDate:!!guide.querySelector('[data-note-review=n]'),otherVisible:guide.querySelector('[data-note-review=m]').getClientRects().length>0
+      }})()`);
+      assert.deepEqual(after,{date:future,focus:'context-pin',sameGuide:true,oldDate:false,otherVisible:true});
+
+      const earlier=await enterDate(-1);
+      const {x,y}=await ev(`(()=>{const button=__openGuide.querySelector('[data-a=lkgo][data-id="nt:m"]');button.scrollIntoView({block:'center'});const r=button.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      for(const type of ['mousePressed','mouseReleased'])await b.send('Input.dispatchMouseEvent',{type,x,y,button:'left',clickCount:1});
+      const mouse=await ev(`({date:dtBR(S.notes[0].reviewDate),opened:S.view==='notas'&&!!document.querySelector('[data-lid="nt:m"].flash')})`);
+      assert.deepEqual(mouse,{date:earlier,opened:true});
+    }],
     ['notas contextuais reagendam a nota original e preservam rascunho, origem e backup', async () => {
       await fresh();await login('A');
       await ev(`(()=>{

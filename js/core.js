@@ -516,31 +516,36 @@ function custBar(){
  return `<div><div class="bar"><button class="pill ${cp?'on':''}" data-a="comp" aria-pressed="${cp}">Companhia (Spotify e clima)</button><button class="pill" data-a="cust">${S.cust?'Fechar personalização':'Personalizar painel'}</button></div>${S.cust?`<div class="panel" style="margin-bottom:var(--space-4)"><h2>Cards do Início</h2><p class="empty" style="padding:0 0 var(--space-1)">Modos prontos:</p><div class="bar" style="margin:0 0 var(--space-2)">${presets}${savedProfiles}</div>${c.map((x,i)=>`<div class="item"><input type="checkbox" class="chk" data-a="ctog" data-id="${x.id}" ${x.on?'checked':''} aria-label="Mostrar ${CARDS[x.id]}"><div class="t">${CARDS[x.id]}</div><button class="pill" data-a="cwide" data-id="${x.id}">${isCardWide(x)?'2 colunas':'1 coluna'}</button><button class="x" data-a="cmv" data-id="${x.id}" data-n="-1" aria-label="Subir" ${i?'':'disabled'}>↑</button><button class="x" data-a="cmv" data-id="${x.id}" data-n="1" aria-label="Descer" ${i<c.length-1?'':'disabled'}>↓</button></div>`).join('')}</div>`:''}</div>`;
 }
 const reviewProjectHidden=new Set();
+const reviewOpenItem=(ref,title)=>`<button class="pill" data-a="lkgo" data-id="${esc(ref)}">${esc(title||'Sem título')}</button>`;
+function weeklyReviewItems(week){
+ const end=ds(add(new Date(week+'T12:00'),13));
+ const notes=S.notes.filter(n=>!n.archived&&n.reviewDate&&n.reviewDate<=end).sort((a,b)=>a.reviewDate.localeCompare(b.reviewDate));
+ const goals=S.metas.filter(g=>!g.archived&&g.reviewDate&&g.reviewDate<=end);
+ const noteRows=notes.slice(0,5).map(n=>{
+  const ref='nt:'+n.id,linked=new Set(lkOf(ref));
+  const related=[...(S.projects||[]).filter(p=>!p.archived&&((p.refs||[]).some(r=>r.id===ref)||linked.has('prj:'+p.id))).map(p=>'Projeto: '+p.t),...S.tasks.filter(t=>taskReady(t)&&linked.has('tk:'+t.id)).map(t=>'Tarefa: '+t.t)];
+  return `<div class="item"><div class="t">${reviewOpenItem(ref,n.t)}<small>Revisar em ${fmt(n.reviewDate)}${related.length?' · '+esc(related.slice(0,2).join(' · ')):''}</small></div>${noteReviewField(n,'Reagendar')}<button class="pill" data-a="note-archive" data-id="${esc(n.id)}">Arquivar</button></div>`;
+ }).join('');
+ const more=notes.length>5?'<button class="pill" data-v="notas">Ver todas as notas</button>':'';
+ return noteRows+more+goals.map(g=>reviewOpenItem('mt:'+g.id,g.t)).join('')||'<p class="empty">Nada para revisar aqui.</p>';
+}
 function reviewGuide(week=ds(add(today,-((today.getDay()+6)%7)))){
- const next=ds(add(new Date(week+'T12:00'),7)),end=ds(add(new Date(next+'T12:00'),6));
+ const next=ds(add(new Date(week+'T12:00'),7));
  const tasks=S.tasks.filter(t=>taskReady(t))
   .sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999'));
  const projects=(S.projects||[]).filter(p=>!p.archived&&p.status==='active').map(p=>{
   const next=tasks.find(t=>t.id===p.nextTask&&(p.refs||[]).some(r=>r.id==='tk:'+t.id));
   return {p,next};
  }).sort((a,b)=>Number(!!a.next)-Number(!!b.next));
- const notes=S.notes.filter(n=>!n.archived&&n.reviewDate&&n.reviewDate<=end).sort((a,b)=>a.reviewDate.localeCompare(b.reviewDate));
- const goals=S.metas.filter(g=>!g.archived&&g.reviewDate&&g.reviewDate<=end);
  const state=S.rev[week]||{};
- const open=(ref,title)=>`<button class="pill" data-a="lkgo" data-id="${esc(ref)}">${esc(title||'Sem título')}</button>`;
- const noteReview=n=>{
-  const ref='nt:'+n.id,linked=new Set(lkOf(ref));
-  const related=[...(S.projects||[]).filter(p=>!p.archived&&((p.refs||[]).some(r=>r.id===ref)||linked.has('prj:'+p.id))).map(p=>'Projeto: '+p.t),...S.tasks.filter(t=>taskReady(t)&&linked.has('tk:'+t.id)).map(t=>'Tarefa: '+t.t)];
-  return `<div class="item"><div class="t">${open(ref,n.t)}<small>Revisar em ${fmt(n.reviewDate)}${related.length?' · '+esc(related.slice(0,2).join(' · ')):''}</small></div>${noteReviewField(n,'Reagendar')}<button class="pill" data-a="note-archive" data-id="${esc(n.id)}">Arquivar</button></div>`;
- };
  const sections=[
-  ['tasks','Pendências',tasks.slice(0,8).map(t=>`<div class="item"><div class="t">${open('tk:'+t.id,t.t)}<small>${t.due?'Prazo '+fmt(t.due):'Sem prazo'}</small></div><button class="pill" data-a="review-plan" data-id="${esc(t.id)}" data-date="${next}" ${t.hd===next||next<T?'disabled':''}>${t.hd===next?'Planejada':'Planejar para '+fmt(next)}</button></div>`).join('')+(tasks.length>8?'<button class="pill" data-v="tarefas">Ver todas as tarefas</button>':'')],
+  ['tasks','Pendências',tasks.slice(0,8).map(t=>`<div class="item"><div class="t">${reviewOpenItem('tk:'+t.id,t.t)}<small>${t.due?'Prazo '+fmt(t.due):'Sem prazo'}</small></div><button class="pill" data-a="review-plan" data-id="${esc(t.id)}" data-date="${next}" ${t.hd===next||next<T?'disabled':''}>${t.hd===next?'Planejada':'Planejar para '+fmt(next)}</button></div>`).join('')+(tasks.length>8?'<button class="pill" data-v="tarefas">Ver todas as tarefas</button>':'')],
   ['projects','Próximos passos dos projetos',projects.filter(({p,next})=>next||!reviewProjectHidden.has(JSON.stringify([SY.uid||'',week,p.id]))).map(({p,next})=>{
    const choices=tasks.filter(t=>(p.refs||[]).some(r=>r.id==='tk:'+t.id));
-   return `<div class="panel"><div class="item"><div class="t"><strong>${esc(p.t)}</strong><small>${esc(next?'Próximo: '+next.t:p.nextTask?'Próximo passo indisponível':'Sem próximo passo escolhido')}</small></div>${open('prj:'+p.id,'Abrir projeto')}${next?'':`<button class="pill" data-a="review-project-later" data-id="${esc(p.id)}" data-wk="${esc(week)}">Revisar depois</button>`}</div><details id="review-project-${encodeURIComponent(p.id)}"><summary>${next?'Trocar próximo passo':'Escolher próximo passo'}</summary>${choices.map(t=>`<div class="item"><div class="t">${esc(t.t)}<small>${t.due?'Prazo '+fmt(t.due):'Sem prazo'}</small></div><button class="pill" data-a="project-next" data-id="${esc(p.id)}" data-ref="${esc(t.id)}" aria-pressed="${p.nextTask===t.id}">${p.nextTask===t.id?'Retirar escolha':'Escolher'}</button></div>`).join('')||'<p class="empty">Vincule uma tarefa pendente ao projeto para escolher o próximo passo.</p>'}</details></div>`;
+   return `<div class="panel"><div class="item"><div class="t"><strong>${esc(p.t)}</strong><small>${esc(next?'Próximo: '+next.t:p.nextTask?'Próximo passo indisponível':'Sem próximo passo escolhido')}</small></div>${reviewOpenItem('prj:'+p.id,'Abrir projeto')}${next?'':`<button class="pill" data-a="review-project-later" data-id="${esc(p.id)}" data-wk="${esc(week)}">Revisar depois</button>`}</div><details id="review-project-${encodeURIComponent(p.id)}"><summary>${next?'Trocar próximo passo':'Escolher próximo passo'}</summary>${choices.map(t=>`<div class="item"><div class="t">${esc(t.t)}<small>${t.due?'Prazo '+fmt(t.due):'Sem prazo'}</small></div><button class="pill" data-a="project-next" data-id="${esc(p.id)}" data-ref="${esc(t.id)}" aria-pressed="${p.nextTask===t.id}">${p.nextTask===t.id?'Retirar escolha':'Escolher'}</button></div>`).join('')||'<p class="empty">Vincule uma tarefa pendente ao projeto para escolher o próximo passo.</p>'}</details></div>`;
   }).join('')],
   ['waiting','Aguardando retorno',waitingPanel()],
-  ['reviews','Notas e metas para revisar',notes.slice(0,5).map(noteReview).join('')+(notes.length>5?'<button class="pill" data-v="notas">Ver todas as notas</button>':'')+goals.map(g=>open('mt:'+g.id,g.t)).join('')],
+  ['reviews','Notas e metas para revisar',`<div data-weekly-review-items="${esc(week)}">${weeklyReviewItems(week)}</div>`],
   ['priorities','Prioridades da próxima semana',`<label class="lb">O que você quer priorizar?<textarea class="in ta" data-rv="p" data-wk="${week}">${esc(state.p||'')}</textarea></label>`]
  ];
  return `<details data-review-guide><summary>Planejar a próxima semana · ${sections.filter(([key])=>state['step_'+key]===true).length} de ${sections.length} etapas</summary>
