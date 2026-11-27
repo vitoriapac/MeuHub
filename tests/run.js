@@ -1216,6 +1216,46 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.ok(r.valid&&r.legacy&&r.reopened&&r.dateConflict);assert.deepStrictEqual(r.malformed,[false,false,false,false]);
       assert.deepStrictEqual(r.project,{id:'p',t:'Reforma',status:'done',completedOn:r.date,reviewDate:r.revision,refs:[]});
     }],
+    ['conflito de projetos aplica situação e data juntas, inclusive sem base comum', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        const date=ds(add(today,-2)),active={id:'p',t:'Reforma',status:'active',refs:[]},done={...active,status:'done',completedOn:date};
+        const project=()=>S.projects[0];
+        const setup=(local,remote,legacy=false)=>{
+          const conflicts=[],merge=merge3({}, {projects:[local]}, {projects:[remote]},conflicts);
+          S.projects=merge.projects;S.view='backup';
+          const c=conflicts.find(x=>x.path.at(-1)==='status');
+          conflictStore([{...c,id:'project-conflict',...(legacy?{local:local.status,remote:remote.status}:{})}]);
+          render();
+        };
+        const resolve=()=>conflictResolve('project-conflict',true);
+        const valid=()=>validBackup(JSON.parse(localStorage.getItem('hub-v1')));
+        setup(done,active);resolve();
+        const reopened=project().status==='active'&&!Object.hasOwn(project(),'completedOn')&&valid()&&!SY.conflicts.length;
+        setup(active,done);
+        const comparison=document.querySelector('[data-a=conflict-remote]').closest('details').textContent;
+        const showsDate=comparison.includes('Em andamento')&&comparison.includes('Concluído em '+dtBR(date))&&!comparison.includes('completedOn');
+        project().t='Título alterado depois da mesclagem';resolve();
+        const completed=project().status==='done'&&project().completedOn===date&&project().t==='Título alterado depois da mesclagem'&&valid()&&!SY.conflicts.length;
+        setup(done,active);project().completedOn=T;render();
+        const disabled=document.querySelector('[data-a=conflict-remote]').disabled;
+        resolve();
+        const stale=disabled&&project().status==='done'&&project().completedOn===T&&SY.conflicts.length===1;
+        setup(active,done);project().status='done';project().completedOn=T;render();resolve();
+        const staleStatus=project().status==='done'&&project().completedOn===T&&SY.conflicts.length===1;
+        setup(active,done);
+        const write=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v){if(k==='hub-v1')throw Error('armazenamento indisponível');return write.call(this,k,v)};
+        try{resolve()}finally{Storage.prototype.setItem=write}
+        const rollback=project().status==='active'&&!Object.hasOwn(project(),'completedOn')&&valid()&&SY.conflicts.length===1;
+        setup(done,active,true);resolve();
+        const oldReopened=project().status==='active'&&!Object.hasOwn(project(),'completedOn')&&valid();
+        setup(active,done,true);resolve();
+        const oldDone=project().status==='done'&&!Object.hasOwn(project(),'completedOn')&&valid();
+        return {reopened,showsDate,completed,stale,staleStatus,rollback,oldReopened,oldDone};
+      })()`);
+      assert.deepStrictEqual(r,{reopened:true,showsDate:true,completed:true,stale:true,staleStatus:true,rollback:true,oldReopened:true,oldDone:true});
+    }],
     ['Hoje abre com tarefas no modo somente local sem foco ativo', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{const uid=SY.uid;SY.uid=undefined;focusTask=null;S.tasks=[{id:'local',t:'Tarefa local',done:false,p:'m',hd:T}];const html=hoje();SY.uid=uid;return html})()`);assert.match(r,/Tarefa local/);
     }],

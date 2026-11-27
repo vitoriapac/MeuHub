@@ -48,6 +48,15 @@ const syncPanel=()=>{
  if(DBr)return head+btns+`<p class="empty" style="padding:0">Conectado${FB.email?' como <strong>'+esc(FB.email)+'</strong>':''}. Seus dados ficam guardados na sua conta e só você tem acesso. Alterações feitas em aparelhos diferentes são mescladas item a item. "Enviar" e "Trazer" substituem o outro lado e pedem um segundo clique para confirmar.</p></div>`;
  return head+'<div class="bar"><button class="pill dark" data-a="fblogin">Entrar com o Google</button></div><p class="empty" style="padding:0">Sem entrar, os dados ficam só neste navegador. O Backup acima continua funcionando.</p></div>'};
 const jeq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function projectCompletionState(project){
+ const {status,completedOn}=project;
+ return status==='done'&&completedOn&&projectDate(completedOn)?{status,completedOn}:{status};
+}
+function applyProjectCompletion(project,completion){
+ project.status=completion.status;
+ if(Object.hasOwn(completion,'completedOn'))project.completedOn=completion.completedOn;
+ else delete project.completedOn;
+}
 function merge3(b,l,r,conflicts,path=[]){
  if(jeq(l,r))return l;if(jeq(b,l))return r;if(jeq(b,r))return l;
  if(Array.isArray(l)&&Array.isArray(r)){
@@ -59,10 +68,16 @@ function merge3(b,l,r,conflicts,path=[]){
    return out}
   if(conflicts)conflicts.push({path,local:l,remote:r});return l}
  if(l&&r&&typeof l==='object'&&typeof r==='object'&&!Array.isArray(l)&&!Array.isArray(r)){
-  const o={};new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{const bi=b&&typeof b==='object'?b[k]:undefined,li=l[k],ri=r[k];
+  const project=path.length===2&&path[0]==='projects',differentStatus=project&&l.status!==r.status,o={};
+  new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{
+   if(differentStatus&&(k==='status'||k==='completedOn'))return;
+   const bi=b&&typeof b==='object'?b[k]:undefined,li=l[k],ri=r[k];
    if(!(k in r)){if(!(bi!==undefined&&jeq(bi,li)))o[k]=li}else if(!(k in l)){if(!(bi!==undefined&&jeq(bi,ri)))o[k]=ri}else if(k==='updatedAt'&&l.id===r.id&&typeof l.b==='string'&&typeof r.b==='string'&&Number.isFinite(li)&&Number.isFinite(ri))o[k]=Math.max(li,ri);else o[k]=merge3(bi,li,ri,conflicts,[...path,k])});
-  // A reabertura invalida a data da conclusão mesmo se outro aparelho a corrigiu.
-  if(path.length===2&&path[0]==='projects'&&o.status==='active')delete o.completedOn;
+  if(differentStatus){
+   const local=projectCompletionState(l),remote=projectCompletionState(r);
+   if(b?.status!==l.status&&b?.status!==r.status)conflicts?.push({path:[...path,'status'],local,remote});
+   applyProjectCompletion(o,b?.status===l.status?remote:local);
+  }else if(project&&o.status==='active')delete o.completedOn;
   return o}
  if(conflicts)conflicts.push({path,local:l,remote:r});return l}
 function conflictTarget(path){
@@ -77,20 +92,42 @@ function conflictStore(items){
  const before=SY.conflicts;SY.conflicts=JSON.parse(JSON.stringify(items));
  try{const {last,domLast,...meta}=SY;localStorage.setItem('hub-sync',JSON.stringify(meta));return true}catch(e){SY.conflicts=before;return false}
 }
+const projectStatusConflict=c=>c.path.length===3&&c.path[0]==='projects'&&c.path[2]==='status';
+function conflictCurrent(c,target){
+ if(projectStatusConflict(c)&&typeof c.local==='object')return projectCompletionState(target.parent);
+ return target.parent[target.key];
+}
 function conflictResolve(id,remote){
  const items=SY.conflicts||[],c=items.find(x=>x.id===id);if(!c)return;
  const target=conflictTarget(c.path);
- if(remote&&(!target||!jeq(target.parent[target.key],c.local))){toast('O campo mudou desde o conflito. Confira o item atual antes de escolher.');return}
+ if(remote&&(!target||!jeq(conflictCurrent(c,target),c.local))){toast('O campo mudou desde o conflito. Confira o item atual antes de escolher.');return}
  if(!snapPut('Antes de resolver conflito')){toast('Não foi possível guardar uma versão. Exporte um backup e libere espaço.');return}
- const previous=target&&target.parent[target.key];
- if(remote){target.parent[target.key]=JSON.parse(JSON.stringify(c.remote));if(!save()){target.parent[target.key]=previous;toast('Não foi possível salvar a escolha. O conflito foi mantido.');return}}
+ if(remote){
+  const {parent,key}=target,projectStatus=projectStatusConflict(c),value=JSON.parse(JSON.stringify(c.remote));
+  const previous=projectStatus?{status:parent.status,...(Object.hasOwn(parent,'completedOn')?{completedOn:parent.completedOn}:{})}:parent[key];
+  if(projectStatus)applyProjectCompletion(parent,typeof value==='string'?{status:value}:projectCompletionState(value));
+  else parent[key]=value;
+  if(!save()){
+   if(projectStatus)applyProjectCompletion(parent,previous);else parent[key]=previous;
+   toast('Não foi possível salvar a escolha. O conflito foi mantido.');return
+  }
+ }
  if(!conflictStore(items.filter(x=>x.id!==id))){toast('Não foi possível encerrar a conferência. O registro foi mantido.');return}
- render();toast(remote?'Versão recebida aplicada.':'Valor atual mantido.');
+ render(remote&&projectStatusConflict(c)?{save:false}:undefined);toast(remote?'Versão recebida aplicada.':'Valor atual mantido.');
 }
 function conflictPanel(){
  const items=SY.conflicts||[];if(!items.length)return '';
  return '<section><h3>Alterações para conferir ('+items.length+')</h3><p>O mesmo campo mudou em dois aparelhos. O valor local foi mantido na mesclagem. As versões completas estão em Backup; esta conferência fica neste aparelho.</p>'+items.map(c=>{
-  const target=conflictTarget(c.path),changed=!target||!jeq(target.parent[target.key],c.local),labels={tasks:'Tarefas',notes:'Notas',fin:'Finanças',tx:'Lançamentos',t:'Título',b:'Texto',v:'Valor',focus:'Foco do dia',events:'Agenda',due:'Prazo',hd:'Data planejada',done:'Concluído',projects:'Projetos',completedOn:'Data de conclusão',reviewDate:'Data de revisão'},label=c.path.map(p=>typeof p==='object'?'Item '+p.id:(labels[p]||p)).join(' → '),show=v=>PRIV?'Conteúdo oculto':esc(typeof v==='string'?v:JSON.stringify(v));
+  const target=conflictTarget(c.path),changed=!target||!jeq(conflictCurrent(c,target),c.local),projectStatus=projectStatusConflict(c),labels={tasks:'Tarefas',notes:'Notas',fin:'Finanças',tx:'Lançamentos',t:'Título',b:'Texto',v:'Valor',focus:'Foco do dia',events:'Agenda',due:'Prazo',hd:'Data planejada',done:'Concluído',projects:'Projetos',completedOn:'Data de conclusão',reviewDate:'Data de revisão'};
+  const label=c.path.map(p=>typeof p==='object'?'Item '+p.id:projectStatus&&p==='status'?'Situação e data de conclusão':(labels[p]||p)).join(' → ');
+  const show=v=>{
+   if(PRIV)return 'Conteúdo oculto';
+   if(projectStatus){
+    const state=typeof v==='string'?{status:v}:v;
+    return state.status==='done'?esc(projectCompletionText(state)):'Em andamento';
+   }
+   return esc(typeof v==='string'?v:JSON.stringify(v));
+  };
   return '<details><summary>'+esc(label)+'</summary><p data-priv-text><strong>Local no conflito:</strong> '+show(c.local)+'</p><p data-priv-text><strong>Recebido:</strong> '+show(c.remote)+'</p>'+(changed?'<p>O campo mudou ou o item foi removido. Abra a área de origem para conferir o valor atual.</p>':'')+'<div class="bar"><button class="pill" data-a="conflict-local" data-id="'+esc(c.id)+'">Manter valor atual</button><button class="pill" data-a="conflict-remote" data-id="'+esc(c.id)+'" '+(changed?'disabled':'')+'>Usar valor recebido</button></div></details>';
  }).join('')+'</section>';
 }
