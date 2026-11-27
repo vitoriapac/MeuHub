@@ -9,9 +9,12 @@ const TASK_DRAFT_FIELDS=['t','due','p','dur','tg','pj','rc','wait','waitFor','wa
 const localDraftFallback=new Map();
 const localDraftKey=(form,id)=>JSON.stringify(['hub-draft',SY.uid||null,form,...(id===undefined?[]:[id])]);
 const taskDraftKey=()=>localDraftKey('task-create');
-function readLocalDraft(key){
+function readLocalDraft(key,unreadable=null){
  if(localDraftFallback.has(key))return localDraftFallback.get(key);
- try{return JSON.parse(localStorage.getItem(key))}catch(e){return null}
+ try{
+  const raw=localStorage.getItem(key);
+  return raw===null?null:JSON.parse(raw)??unreadable;
+ }catch(e){return unreadable}
 }
 function writeLocalDraft(key,draft){
  try{
@@ -472,6 +475,9 @@ const CLICK_EARLY={
  'finance-review-pause':()=>{const s=financeReviewState();if(s)writeLocalDraft(localDraftKey('finance-review'),{...s,paused:true});render()},
  'finance-review-end':()=>{writeLocalDraft(localDraftKey('finance-review'),null);render()},
  'finance-review-pending':()=>{S.view='financas';S.ftab='lanc';S.fvw='mes';S.fmo=0;S.fac='';S.fcat='';S.fkd='';FQ='';FTAG='';ANALYSIS_CUT='';FRECON='pending';Q='';financeReviewStart(T.slice(0,7),'');saveUI();render()},
+ 'purchase-hypothesis-open':(b,id)=>openPurchaseHypothesis(b,id),
+ 'purchase-hypothesis-remove':(b,id)=>removePurchaseHypothesis(b,id),
+ 'purchase-hypothesis-clear':b=>removePurchaseHypothesis(b),
  'finance-distinct':(b,id,e)=>{
   e.preventDefault();
   const group=shoppingReviewGroups().find(g=>g.key===b.dataset.key);
@@ -1176,23 +1182,8 @@ const SUBMIT_EARLY={
   siteSave('meu-hub-'+area+'-'+stamp()+'.csv',csv,'text/csv;charset=utf-8');
   status.textContent='Tabela exportada.';
  },
- 'purchase-simulator':(f)=>{
-  const v=Object.fromEntries(new FormData(f)),out=f.parentElement.querySelector('[data-simulation-result]');
-  try{
-   const raw=String(v.amount||'').trim().replace(',','.');
-   if(!/^\d+(?:\.\d{1,2})?$/.test(raw))throw Error('valor');
-   const amount=Math.round(Number(raw)*100),args=[S.fin,v.account,v.date,amount];
-   const choice=simulatePurchase(...args,Number(v.parts),Number(v.rate),T,v.card||'');
-   const cash=simulatePurchase(...args,1,0,T,'',choice.end);
-   const summary=(title,r,card)=>`<section class="panel"><h3>${title}</h3>
-   <p>Total da compra: ${BRL(r.total/100)}. Saldo final com compra: ${BRL(r.scenario/100)}. Menor saldo diário: ${BRL(r.minScenario/100)}. Impacto da compra no saldo final: ${BRL((r.scenario-r.base)/100)}.</p>
-   ${card?`<details><summary>Parcelas</summary>${r.schedule.map(x=>`<p>${BRL(x.value/100)} vence ${fmt(x.d)} ${x.d.slice(0,4)} (fecha ${fmt(x.closing)})</p>`).join('')}</details>`:''}
-   ${simulationBudget(v.category,r.schedule)}</section>`;
-   out.innerHTML=`<p>Período: ${fmt(T)} a ${fmt(choice.end)} ${choice.end.slice(0,4)}. Base: saldo final ${BRL(choice.base/100)} e menor saldo diário ${BRL(choice.minBase/100)}.</p>
-   ${v.card?'<p>Cartão sem conta de pagamento vinculada: usando a conta escolhida apenas nesta simulação.</p>':''}
-   <div class="cards">${summary('À vista em conta',cash,false)}${summary(v.card?'Opção no cartão':'Opção configurada',choice,v.card)}</div>`;
-  }catch(err){out.textContent='Confira conta, valor, data, parcelas e juros.'}
- },
+ 'purchase-simulator':renderPurchaseComparison,
+ 'purchase-hypothesis':savePurchaseHypothesis,
  'fcsvpaste':(f)=>{if(prepCSV(f.elements.csv.value,'Extrato colado'))render()},
  'bulk-plan':(f)=>{f.querySelector('[data-a$="-preview"]').click()},
  'bulk-due':(f)=>{f.querySelector('[data-a$="-preview"]').click()}

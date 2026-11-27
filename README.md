@@ -143,7 +143,9 @@ Em Tarefas, os modelos criam cópias independentes com subtarefas e prazo opcion
 
 Nas listas de compras, quantidade numérica, unidade e preços estimado e real por unidade são opcionais. Os preços são guardados em centavos e cada subtotal é arredondado para centavos; os totais indicam quando faltam dados. Ao registrar uma compra, confira valor, conta, data e categoria: cada confirmação cria uma despesa independente.
 
-O simulador de compra no fim de **Finanças → Análises** compara débitos em conta ou parcelas no cartão com os lançamentos já cadastrados, sem salvar o cenário. No cartão, usa fechamento e vencimento cadastrados e informa que a conta escolhida é apenas para a simulação. Juros compostos incidem mensalmente sobre o valor total. A base exclui recorrências não lançadas e faturas sem pagamento agendado.
+O simulador de compra no fim de **Finanças → Análises** compara débitos em conta ou parcelas no cartão com os lançamentos já cadastrados. No cartão, usa fechamento e vencimento cadastrados e informa que a conta escolhida é apenas para a simulação. Juros compostos incidem mensalmente sobre o valor total. A base exclui recorrências não lançadas e faturas sem pagamento agendado.
+
+Use **Guardar hipótese** para nomear e guardar os parâmetros da compra neste navegador, separados por conta de acesso. As hipóteses ficam fora do backup e da sincronização. Ao abrir, o Meu Hub recalcula a comparação para a data de referência exibida e pede que você corrija uma data passada, uma conta removida ou um cartão removido. Guardar, abrir e remover hipóteses deixa os lançamentos e os saldos registrados intactos.
 
 Nas recorrências de assinaturas, marque uma revisão para que ela apareça em Atenção; criar uma tarefa é opcional e não cria cobranças. Em Tarefas, a visão dos projetos reúne tarefas e despesas com o mesmo nome, além de notas e metas ligadas às tarefas.
 

@@ -26,15 +26,161 @@ function simulationBudget(category,schedule){
  }
  const results=[];
  for(const [month,extra] of costs){
-  const limit=budgetsAt(month)[category];
+  const limit=budgetsAt(month,S.fin)[category];
   if(!(limit>0))continue;
-  const spent=S.fin.tx.filter(t=>t.d?.startsWith(month))
+  const spent=(S.fin.tx||[]).filter(t=>t.d?.startsWith(month))
    .reduce((sum,t)=>sum+(t.k==='out'&&t.cat===category?t.v:t.k==='in'&&t.rb&&t.rcat===category?-t.v:0),0);
   results.push(`${month.slice(5)}/${month.slice(0,4)} · ${BRL(spent+extra)} de ${BRL(limit)}`);
  }
  return results.length?`<p>Orçamento de ${esc(category)} · ${results.join(' · ')}</p>`:'<p>Sem teto para a categoria nos meses afetados.</p>';
 }
-function simulationPanel(){const accounts=(S.fin.acc||[]).filter(a=>a.ty!=='card'),cards=(S.fin.acc||[]).filter(a=>a.ty==='card');return `<details class="panel"><summary>Simular compra</summary><p class="empty">Projeção ilustrativa por conta, com lançamentos já cadastrados. Não inclui recorrências ainda não lançadas nem faturas futuras sem pagamento vinculado. Juros compostos incidem mensalmente sobre o total. Para cartão, a conta escolhida é usada somente nesta simulação: o cadastro não vincula uma conta ao cartão. Valores de faturas sem pagamento agendado ficam fora da base.</p><form id="purchase-simulator" class="bar"><label class="lb">Conta<select class="in" name="account" required>${accounts.map(a=>`<option value="${esc(a.id)}">${esc(a.n)}</option>`).join('')}</select></label><label class="lb">Forma de pagamento<select class="in" name="card"><option value="">Débito em conta</option>${cards.map(a=>`<option value="${esc(a.id)}">Cartão: ${esc(a.n)}</option>`).join('')}</select></label><label class="lb">Valor à vista (R$)<input data-fin-private class="in" name="amount" inputmode="decimal" required></label><label class="lb">Data da compra ou primeiro pagamento<input class="in" type="date" name="date" value="${T}" min="${T}" required></label><label class="lb">Parcelas<input class="in" name="parts" type="number" min="1" max="48" value="1" required></label><label class="lb">Juros mensais (%)<input class="in" name="rate" type="number" min="0" max="100" step="0.01" value="0" required></label><label class="lb">Categoria do orçamento<select class="in" name="category"><option value="">Sem categoria</option>${FC.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label><button class="pill" ${accounts.length?'':'disabled'}>Comparar cenários</button></form><div data-simulation-result aria-live="polite"></div></details>`}
+function purchaseAccountOptions(card){
+ const accounts=(S.fin.acc||[]).filter(a=>(a.ty==='card')===card);
+ const debit=card?'<option value="">Débito em conta</option>':'';
+ return debit+accounts.map(a=>`<option value="${esc(a.id)}">${card?'Cartão: ':''}${esc(a.n)}</option>`).join('');
+}
+function simulationPanel(){
+ const state=purchaseHypothesesState();
+ return `<details class="panel"><summary>Simular compra</summary>
+ <p class="empty">Projeção ilustrativa por conta, com lançamentos já cadastrados. Não inclui recorrências ainda não lançadas nem faturas futuras sem pagamento vinculado. Juros compostos incidem mensalmente sobre o total. Para cartão, a conta escolhida é usada somente nesta simulação: o cadastro não vincula uma conta ao cartão.</p>
+ <form id="purchase-simulator" class="bar">
+ <label class="lb capture-label">Conta<select class="in" name="account" required>${purchaseAccountOptions(false)}</select></label>
+ <label class="lb capture-label">Forma de pagamento<select class="in" name="card">${purchaseAccountOptions(true)}</select></label>
+ <label class="lb capture-label">Valor à vista (R$)<input data-fin-private class="in" name="amount" inputmode="decimal" required></label>
+ <label class="lb capture-label">Data da compra ou primeiro pagamento<input class="in" type="date" name="date" value="${T}" min="${T}" required></label>
+ <label class="lb capture-label">Parcelas<input class="in" name="parts" type="number" min="1" max="48" value="1" required></label>
+ <label class="lb capture-label">Juros mensais (%)<input class="in" name="rate" type="number" min="0" max="100" step="0.01" value="0" required></label>
+ <label class="lb capture-label">Categoria do orçamento<select class="in" name="category"><option value="">Sem categoria</option>${FC.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
+ <button class="pill" ${(S.fin.acc||[]).some(a=>a.ty!=='card')?'':'disabled'}>Comparar cenários</button>
+ </form>
+ <div data-simulation-result aria-live="polite" tabindex="-1"></div>
+ <section class="purchase-hypotheses" aria-labelledby="purchase-hypotheses-title">
+ <h3 id="purchase-hypotheses-title">Hipóteses de compra</h3>
+ <p>As hipóteses ficam apenas neste navegador, fora do backup e da sincronização. Ao abrir, a comparação usa os lançamentos atuais.</p>
+ <form id="purchase-hypothesis" class="bar">
+ <label class="lb capture-label">Nome da hipótese<input class="in" name="name" maxlength="120" autocomplete="off" required></label>
+ <button class="pill">Guardar hipótese</button>
+ </form>
+ <p class="fin-live" role="status" data-purchase-hypothesis-status>${purchaseHypothesesNotice(state)}</p>
+ <div data-purchase-hypotheses>${purchaseHypothesesList(state)}</div>
+ </section>
+ </details>`;
+}
+function purchaseComparison(form){
+ const {account,card,date,amount,parts,rate,category}=form.elements;
+ const problems=[];
+ if(!(S.fin.acc||[]).some(a=>a.id===account.value&&a.ty!=='card'))problems.push('Conta indisponível. Escolha uma conta.');
+ if(card.value&&!(S.fin.acc||[]).some(a=>a.id===card.value&&a.ty==='card'))problems.push('Cartão indisponível. Escolha outra forma de pagamento.');
+ if(date.value&&date.value<T)problems.push('A data está no passado. Escolha hoje ou uma data futura.');
+ if(problems.length)throw Error(problems.join(' '));
+ const invalid='Confira valor, data, parcelas e juros.';
+ const value=/^(\d+)(?:[,.](\d{1,2}))?$/.exec(amount.value.trim());
+ if(!value||!form.checkValidity())throw Error(invalid);
+ const params={
+  account:account.value,card:card.value,date:date.value,
+  amount:Number(value[1]+(value[2]||'').padEnd(2,'0')),
+  parts:Number(parts.value),rate:Number(rate.value),category:category.value
+ };
+ try{
+  const choice=simulatePurchase(S.fin,params.account,params.date,params.amount,params.parts,params.rate,T,params.card);
+  return {params,choice};
+ }catch(err){throw Error(err.message==='Dados inválidos'?invalid:err.message)}
+}
+function renderPurchaseComparison(form){
+ const out=form.parentElement.querySelector('[data-simulation-result]');
+ try{
+  const {params,choice}=purchaseComparison(form);
+  const cash=simulatePurchase(S.fin,params.account,params.date,params.amount,1,0,T,'',choice.end);
+  const summary=(title,r,card)=>`<section class="panel"><h3>${title}</h3>
+  <p>Total da compra: ${BRL(r.total/100)}. Saldo final com compra: ${BRL(r.scenario/100)}. Menor saldo diário: ${BRL(r.minScenario/100)}. Impacto da compra no saldo final: ${BRL((r.scenario-r.base)/100)}.</p>
+  ${card?`<details><summary>Parcelas</summary>${r.schedule.map(x=>`<p>${BRL(x.value/100)} vence ${fmt(x.d)} ${x.d.slice(0,4)} (fecha ${fmt(x.closing)})</p>`).join('')}</details>`:''}
+  ${simulationBudget(params.category,r.schedule)}</section>`;
+  out.innerHTML=`<p>Referência: ${dtBR(T)}. Projeção até ${dtBR(choice.end)}. Base: saldo final ${BRL(choice.base/100)} e menor saldo diário ${BRL(choice.minBase/100)}.</p>
+  ${params.card?'<p>Cartão sem conta de pagamento vinculada: usando a conta escolhida apenas nesta simulação.</p>':''}
+  <div class="cards">${summary('À vista em conta',cash,false)}${summary(params.card?'Opção no cartão':'Opção configurada',choice,params.card)}</div>`;
+ }catch(err){out.textContent=err.message}
+}
+function purchaseHypothesesState(){
+ const key=localDraftKey('purchase-hypotheses'),data=readLocalDraft(key,false);
+ const valid=x=>x&&typeof x.id==='string'&&x.id&&typeof x.name==='string'&&x.name.trim()&&x.name.length<=120&&
+  typeof x.account==='string'&&x.account&&typeof x.card==='string'&&typeof x.category==='string'&&
+  typeof x.date==='string'&&x.date&&dtISO(dtBR(x.date))===x.date&&Number.isSafeInteger(x.amount)&&x.amount>0&&
+  Number.isInteger(x.parts)&&Number.isFinite(x.rate);
+ let items=null;
+ if(data===null)items=[];
+ else if(Array.isArray(data)&&data.every(valid)&&new Set(data.map(x=>x.id)).size===data.length)items=data;
+ return {key,items,temporary:localDraftFallback.has(key)};
+}
+function purchaseHypothesesNotice({items,temporary}){
+ if(!items)return 'As hipóteses guardadas estão ilegíveis. Descarte esses dados para guardar novas hipóteses.';
+ return temporary?'O navegador não conseguiu guardar a lista. As alterações ficam disponíveis enquanto esta página estiver aberta.':'';
+}
+function purchaseHypothesesList({items}){
+ if(!items)return '<button class="pill" type="button" data-a="purchase-hypothesis-clear">Descartar dados ilegíveis</button>';
+ if(!items.length)return '<p class="empty">Nenhuma hipótese guardada.</p>';
+ return items.map(x=>`<div class="item purchase-hypothesis-row">
+ <div class="t"><strong>${esc(x.name)}</strong><small>${BRL(x.amount/100)} · ${dtBR(x.date)}</small></div>
+ <div class="purchase-hypothesis-actions">
+ <button class="pill" type="button" data-a="purchase-hypothesis-open" data-id="${esc(x.id)}" aria-label="Abrir ${esc(x.name)}">Abrir</button>
+ <button class="pill" type="button" data-a="purchase-hypothesis-remove" data-id="${esc(x.id)}" aria-label="Remover ${esc(x.name)}">Remover</button>
+ </div>
+ </div>`).join('');
+}
+function updatePurchaseHypotheses(panel,state,message){
+ panel.querySelector('[data-purchase-hypotheses]').innerHTML=purchaseHypothesesList(state);
+ panel.querySelector('[data-purchase-hypothesis-status]').textContent=purchaseHypothesesNotice(state)||message||'';
+}
+function savePurchaseHypothesis(form){
+ const panel=form.closest('details'),state=purchaseHypothesesState();
+ const status=panel.querySelector('[data-purchase-hypothesis-status]');
+ if(!state.items){updatePurchaseHypotheses(panel,state);return}
+ const name=form.elements.name.value.trim();
+ if(!name||name.length>120){status.textContent='Digite um nome de até 120 caracteres.';return}
+ let params;
+ try{({params}=purchaseComparison(panel.querySelector('#purchase-simulator')))}
+ catch(err){status.textContent=err.message;return}
+ const items=[{id:uid()+uid(),name,...params},...state.items];
+ const temporary=!writeLocalDraft(state.key,items);
+ updatePurchaseHypotheses(panel,{items,temporary},'Hipótese guardada.');
+}
+function openPurchaseHypothesis(button,id){
+ const panel=button.closest('details'),state=purchaseHypothesesState();
+ const item=state.items?.find(x=>x.id===id);
+ if(!item){updatePurchaseHypotheses(panel,state,'Esta hipótese foi removida.');panel.querySelector('#purchase-hypothesis input').focus();return}
+ const form=panel.querySelector('#purchase-simulator'),fields=form.elements;
+ for(const name of ['account','card']){
+  const field=fields[name],card=name==='card';
+  field.innerHTML=purchaseAccountOptions(card);
+  if(![...field.options].some(o=>o.value===item[name])){
+   const missing=new Option(card?'Cartão indisponível':'Conta indisponível',item[name]);
+   missing.disabled=true;
+   field.add(missing);
+  }
+  field.value=item[name];
+ }
+ fields.amount.value=Math.floor(item.amount/100)+','+String(item.amount%100).padStart(2,'0');
+ fields.parts.value=item.parts;
+ fields.rate.value=item.rate;
+ fields.category.value=item.category;
+ dtUp(form);
+ fields.date.min=T;
+ dtSet(fields.date,item.date);
+ panel.querySelector('#purchase-hypothesis').elements.name.value=item.name;
+ updatePurchaseHypotheses(panel,state);
+ renderPurchaseComparison(form);
+ panel.querySelector('[data-simulation-result]').focus();
+}
+function removePurchaseHypothesis(button,id){
+ const panel=button.closest('details'),state=purchaseHypothesesState();
+ const clearCorrupt=id===undefined;
+ const found=clearCorrupt?!state.items:state.items?.some(x=>x.id===id);
+ if(found){
+  const items=state.items?.filter(x=>x.id!==id)||[];
+  const temporary=!writeLocalDraft(state.key,items.length?items:null);
+  updatePurchaseHypotheses(panel,{items,temporary},clearCorrupt?'Dados ilegíveis descartados.':'Hipótese removida.');
+ }else updatePurchaseHypotheses(panel,state,clearCorrupt?'':'Esta hipótese foi removida.');
+ (panel.querySelector('[data-a=purchase-hypothesis-open]')||panel.querySelector('#purchase-hypothesis input')).focus();
+}
 function finInit(){const F=S.fin;F.acc=F.acc||[];F.rec=F.rec||[];F.recDismiss=F.recDismiss||[];F.rules=F.rules||[];F.tx=F.tx||[];F.bud=F.bud||{};F.goals=F.goals||[];F.prules=F.prules||[];F.split=F.split||[];F.bills=F.bills||[];F.archives=F.archives||[];if(!F.acc.length)F.acc.push({id:'main',n:'Conta principal',ty:'cc',ini:0});if(F.inv)invInit(F);return F}
 function finYearNetCents(F,year){
  const pref=year+'-',net={};F.acc.forEach(a=>net[a.id]=0);
@@ -81,7 +227,7 @@ async function finUnarchiveYear(year){
  render();toast('Lançamentos de '+y+' restaurados ('+restored.length+').');
  return true;
 }
-function budgetsAt(month){const F=finInit(),out={...F.bud};Object.entries(F.budHist||{}).forEach(([cat,changes])=>{const key=Object.keys(changes).filter(k=>k<=month).sort().pop();if(key){if(changes[key]===null)delete out[cat];else out[cat]=changes[key]}});return out}
+function budgetsAt(month,F=finInit()){const out={...F.bud};Object.entries(F.budHist||{}).forEach(([cat,changes])=>{const key=Object.keys(changes).filter(k=>k<=month).sort().pop();if(key){if(changes[key]===null)delete out[cat];else out[cat]=changes[key]}});return out}
 function setBudget(cat,month,value){const F=finInit();F.budHist=F.budHist||{};(F.budHist[cat]=F.budHist[cat]||{})[month]=value}
 const accId=t=>{const a=S.fin.acc;return t.ac&&a.some(x=>x.id===t.ac)?t.ac:a[0].id};
 const accName=id=>{const a=S.fin.acc.find(x=>x.id===id);return a?a.n:'—'};

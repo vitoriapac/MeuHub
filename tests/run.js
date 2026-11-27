@@ -519,6 +519,138 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.match(r.options[0],/120,00 de/);assert.match(r.options[1],/60,00 de/);
       assert.ok(r.options.every(x=>/80,00/.test(x)));
     }],
+    ['hipóteses de compra preservam os parâmetros e recalculam depois da recarga', async () => {
+      await fresh();await login('A');
+      const saved=await ev(`(()=>{
+        S.fin.acc=[{id:'a',n:'Conta',ty:'cc',ini:1000},{id:'b',n:'Outra conta',ty:'cc',ini:600},{id:'card',n:'Cartão',ty:'card',close:20,due:10}];
+        S.fin.tx=[];S.view='financas';S.ftab='analise';save();render({save:false});
+        const f=$('#purchase-simulator');
+        f.closest('details').open=true;dtUp(f);
+        f.elements.account.value='b';f.elements.card.value='card';f.elements.amount.value='100,05';
+        f.elements.parts.value='2';f.elements.rate.value='1.25';f.elements.category.value='Compras';
+        dtSet(f.elements.date,ds(add(today,3)));f.requestSubmit();
+        const h=$('#purchase-hypothesis'),before=JSON.stringify(S.fin),snapshot=JSON.stringify(pick());
+        const base=localStorage.getItem('hub-v1'),sync=localStorage.getItem('hub-sync'),cloud=JSON.stringify(__cloud());
+        const result=$('[data-simulation-result]'),text=result.textContent;
+        h.elements.name.value='Compra <pessoal>';h.requestSubmit();
+        const data=readLocalDraft(localDraftKey('purchase-hypotheses'))[0];
+        return {data,keys:Object.keys(data).sort(),same:
+          before===JSON.stringify(S.fin)&&snapshot===JSON.stringify(pick())&&base===localStorage.getItem('hub-v1')&&
+          sync===localStorage.getItem('hub-sync')&&cloud===JSON.stringify(__cloud())&&
+          f.isConnected&&f.elements.amount.value==='100,05'&&f.elements.date._dtText.value===dtBR(data.date)&&text===result.textContent,
+          visible:$('[data-purchase-hypotheses]').textContent};
+      })()`);
+      assert.ok(saved.same);assert.match(saved.visible,/Compra <pessoal>/);
+      assert.deepStrictEqual(saved.keys,['account','amount','card','category','date','id','name','parts','rate']);
+      assert.deepStrictEqual({...saved.data,id:undefined},{
+        id:undefined,name:'Compra <pessoal>',account:'b',card:'card',amount:10005,date:saved.data.date,parts:2,rate:1.25,category:'Compras'
+      });
+      await open();
+      const reopened=await ev(`(()=>{
+        S.view='financas';S.ftab='analise';render({save:false});
+        S.fin.tx.push({id:'new',k:'out',ac:'b',d:T,v:125,cat:'Compras'});
+        const before=JSON.stringify(S.fin),snapshot=JSON.stringify(pick()),local=localStorage.getItem('hub-v1'),sync=localStorage.getItem('hub-sync'),cloud=JSON.stringify(__cloud());
+        const f=$('#purchase-simulator');f.closest('details').open=true;
+        $('[data-a=purchase-hypothesis-open]').click();
+        const result=$('[data-simulation-result]');
+        const data={...Object.fromEntries(new FormData(f)),name:$('#purchase-hypothesis').elements.name.value};
+        const dateText=f.elements.date._dtText.value;
+        $('[data-a=purchase-hypothesis-remove]').click();
+        return {data,dateText,expectedText:dtBR(${JSON.stringify(saved.data.date)}),reference:dtBR(T),text:result.textContent,
+          removed:!$('[data-a=purchase-hypothesis-open]'),same:before===JSON.stringify(S.fin)&&snapshot===JSON.stringify(pick())&&
+          local===localStorage.getItem('hub-v1')&&sync===localStorage.getItem('hub-sync')&&cloud===JSON.stringify(__cloud())};
+      })()`);
+      assert.deepStrictEqual(reopened.data,{
+        name:'Compra <pessoal>',account:'b',card:'card',amount:'100,05',date:saved.data.date,parts:'2',rate:'1.25',category:'Compras'
+      });
+      assert.strictEqual(reopened.dateText,reopened.expectedText);
+      assert.match(reopened.text,/Base: saldo final R\$\s475,00/);
+      assert.ok(reopened.text.includes(reopened.reference)&&reopened.removed&&reopened.same);
+    }],
+    ['hipóteses de compra exigem nova conta, forma de pagamento e data quando indisponíveis', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.fin.acc=[{id:'a',n:'Conta',ty:'cc',ini:1000},{id:'b',n:'Outra',ty:'cc',ini:1000},{id:'c',n:'Cartão',ty:'card',close:20,due:10}];
+        S.view='financas';S.ftab='analise';render({save:false});
+        let f=$('#purchase-simulator');f.closest('details').open=true;
+        f.elements.amount.value='100';f.elements.card.value='c';
+        const h=$('#purchase-hypothesis');h.elements.name.value='Comprar no cartão';h.requestSubmit();
+        const savedDate=T;
+        S.fin.acc=S.fin.acc.filter(a=>a.id==='b');today=add(today,1);T=ds(today);render({save:false});
+        f=$('#purchase-simulator');f.closest('details').open=true;
+        $('[data-a=purchase-hypothesis-open]').click();
+        const out=$('[data-simulation-result]');
+        const invalid={text:out.textContent,account:f.elements.account.value,card:f.elements.card.value,
+          cardSelected:f.elements.card.selectedOptions[0].disabled,date:f.elements.date.value,compared:!!out.querySelector('section')};
+        f.elements.account.value='b';f.elements.card.value='';dtSet(f.elements.date,T);f.requestSubmit();
+        return {invalid,savedDate,corrected:out.textContent,persisted:readLocalDraft(localDraftKey('purchase-hypotheses'))[0]};
+      })()`);
+      assert.match(r.invalid.text,/conta.*indisponível/i);
+      assert.match(r.invalid.text,/cartão.*indisponível/i);
+      assert.match(r.invalid.text,/data.*passado/i);
+      assert.notStrictEqual(r.invalid.account,'b');
+      assert.notStrictEqual(r.invalid.card,'');
+      assert.ok(r.invalid.cardSelected&&!r.invalid.compared);
+      assert.strictEqual(r.invalid.date,r.savedDate);
+      assert.match(r.corrected,/100,00/);assert.strictEqual(r.persisted.account,'a');assert.strictEqual(r.persisted.amount,10000);
+    }],
+    ['hipóteses de compra isolam contas e avisam quando ficam apenas na memória', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.view='financas';S.ftab='analise';render({save:false});
+        const f=$('#purchase-simulator'),h=$('#purchase-hypothesis');
+        f.closest('details').open=true;f.elements.amount.value='123,45';h.elements.name.value='Compra temporária';
+        const key=localDraftKey('purchase-hypotheses'),original=Storage.prototype.setItem;
+        try{
+          Storage.prototype.setItem=function(k,v){if(k===key)throw new DOMException('quota','QuotaExceededError');return original.call(this,k,v)};
+          h.requestSubmit();
+          $('[data-a=purchase-hypothesis-open]').click();
+          const status=$('[data-purchase-hypothesis-status]').textContent;
+          const list=$('[data-purchase-hypotheses]').textContent,amount=f.elements.amount.value;
+          render({save:false});
+          return {status,list,amount,persisted:localStorage.getItem(key),rendered:!!$('[data-a=purchase-hypothesis-open]')};
+        }finally{Storage.prototype.setItem=original}
+      })()`);
+      assert.match(r.status,/enquanto esta página estiver aberta/i);assert.match(r.list,/Compra temporária/);
+      assert.strictEqual(r.amount,'123,45');assert.strictEqual(r.persisted,null);assert.ok(r.rendered);
+      await open();
+      await ev(`(()=>{
+        S.view='financas';S.ftab='analise';render({save:false});
+        const f=$('#purchase-simulator'),h=$('#purchase-hypothesis');
+        if($('[data-a=purchase-hypothesis-open]'))throw Error('A hipótese temporária reapareceu após a recarga');
+        f.closest('details').open=true;f.elements.amount.value='120';h.elements.name.value='Só na conta A';h.requestSubmit();
+      })()`);
+      await ev('fbLogout()');await waitFor('!FB.on','sair A');await login('B');
+      assert.ok(await ev(`(()=>{S.view='financas';S.ftab='analise';render({save:false});return !document.querySelector('[data-a=purchase-hypothesis-open]')})()`));
+      await ev('fbLogout()');await waitFor('!FB.on','sair B');await login('A');
+      assert.ok(await ev(`(()=>{S.view='financas';S.ftab='analise';render({save:false});return $('[data-purchase-hypotheses]').textContent.includes('Só na conta A')&&!$('[data-purchase-hypotheses]').textContent.includes('Compra temporária')})()`));
+    }],
+    ['hipóteses de compra mostram dados ilegíveis e respeitam a privacidade em 320 px', async () => {
+      await fresh();await login('A');
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+      try{
+        const r=await ev(`(()=>{
+          const key=localDraftKey('purchase-hypotheses');
+          localStorage.setItem(key,'{');
+          S.view='financas';S.ftab='analise';render({save:false});
+          const f=$('#purchase-simulator'),h=$('#purchase-hypothesis');
+          f.closest('details').open=true;f.elements.amount.value='123,45';h.elements.name.value='x'.repeat(100);
+          h.requestSubmit();
+          const corrupted=$('[data-purchase-hypothesis-status]').textContent,kept=localStorage.getItem(key);
+          $('[data-a=purchase-hypothesis-clear]').click();
+          PRIV=true;document.documentElement.dataset.priv='1';
+          h.requestSubmit();const name=h.elements.name.value;
+          $('[data-a=purchase-hypothesis-open]').click();
+          const list=$('[data-purchase-hypotheses]'),result=$('[data-simulation-result]');
+          return {corrupted,kept,text:list.textContent,result:result.textContent,name,mask:getComputedStyle(f.elements.amount).webkitTextSecurity,
+            overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth,
+            order:!!(result.compareDocumentPosition(h)&Node.DOCUMENT_POSITION_FOLLOWING)};
+        })()`);
+        assert.match(r.corrupted,/ilegíveis/i);assert.strictEqual(r.kept,'{');assert.ok(r.order);
+        assert.match(r.text,/•••••/);assert.match(r.result,/•••••/);assert.ok(!r.text.includes('123,45')&&!r.result.includes('123,45'));
+        assert.ok(r.text.includes(r.name));assert.strictEqual(r.mask,'disc');assert.ok(r.overflow<=1);
+      }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
     ['F5 Contas e Orçamentos mostram consulta e mantêm as ações', async () => {
       await fresh();await login('A');
       const r=await ev(`(()=>{
