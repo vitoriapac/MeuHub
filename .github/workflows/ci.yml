@@ -30,6 +30,11 @@ jobs:
             node --check "$f"
           done
 
+      - name: Verificar nomes globais dos scripts do index
+        run: |
+          node --experimental-vm-modules scripts/check-globals.js
+          node --test tests/globals.test.js
+
       - name: Verificar sincronia de versão (index.html e sw.js)
         run: node scripts/bump-version.js --check
 
