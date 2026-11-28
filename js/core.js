@@ -970,15 +970,23 @@ function habitCalendar(h){
   const through=!stop||stop>c.end?c.end:stop<=c.start?'':ds(add(habitDateOf(stop),-1));
   return {...c,through};
  }).sort((a,b)=>a.start===b.start?habitOrder(a,b):a.start<b.start?-1:1);
+ const pausedRanges=[];
+ for(const {start,through} of pauses){
+  if(!through)continue;
+  const previous=pausedRanges.at(-1);
+  if(!previous||start>previous.through&&start!==ds(add(habitDateOf(previous.through),1)))pausedRanges.push({start,through});
+  else if(through>previous.through)previous.through=through;
+ }
+ const pauseAt=day=>pausedRanges.find(p=>p.start<=day&&day<=p.through);
  const rule=day=>rules.find(c=>c.from<=day)||base;
  const status=day=>{
   const r=rule(day);
   if(r.mode==='inactive')return 'inactive';
-  if(pauses.some(p=>p.start<=day&&day<=p.through))return 'paused';
+  if(pauseAt(day))return 'paused';
   if(r.mode==='specific')return r.days.includes(habitDateOf(day).getDay())?'daily':'off';
   return r.mode;
  };
- return {base,rules,pauses,rule,status};
+ return {base,rules,pauses,pauseAt,rule,status};
 }
 function habitAppend(h,change,newHabit=false){
  const events=habitChanges(h),order=events.reduce((max,c)=>Math.max(max,c.order),0)+1;
@@ -1005,8 +1013,12 @@ function habitStopPause(h,pauseId,from=T){
  return habitAppend(h,{kind:'resume',pauseId,from});
 }
 const habitMarked=(h,day)=>!!h.log?.[day];
+function habitWeekStart(day){
+ const date=habitDateOf(day);
+ return add(date,-((date.getDay()+6)%7));
+}
 function habitWeekProgress(h,day,calendar=habitCalendar(h),through=day){
- const anchor=habitDateOf(day),monday=add(anchor,-((anchor.getDay()+6)%7));
+ const monday=habitWeekStart(day);
  let quota=0,done=0,hasWeekly=false;
  for(let i=0;i<7;i++){
   const key=ds(add(monday,i)),rule=calendar.rule(key);
@@ -1018,25 +1030,43 @@ function habitWeekProgress(h,day,calendar=habitCalendar(h),through=day){
  }
  return {required:Math.ceil(quota/7),done,hasWeekly};
 }
-function habitDayStreak(h,day,calendar=habitCalendar(h)){
- const anchor=habitDateOf(day);
+function habitDayStreak(h,day,calendar=habitCalendar(h),localDay=T){
  let n=0;
- for(let i=0;i<400;i++){
-  const key=ds(add(anchor,-i)),status=calendar.status(key);
+ let date=habitDateOf(day);
+ while(true){
+  const key=ds(date),status=calendar.status(key);
   if(status==='weekly'||status==='inactive')break;
-  if(status!=='daily')continue;
-  if(habitMarked(h,key))n++;
-  else if(i!==0)break;
+  if(status==='paused'){
+   date=add(habitDateOf(calendar.pauseAt(key).start),-1);
+   continue;
+  }
+  if(status==='daily'){
+   if(habitMarked(h,key))n++;
+   else if(key!==localDay)break;
+  }
+  date=add(date,-1);
  }
  return n;
 }
-function habitWeekStreak(h,day,calendar=habitCalendar(h),current=habitWeekProgress(h,day,calendar)){
- const anchor=habitDateOf(day),first=current.required>0&&current.done>=current.required;
- let n=first?1:0;
- for(let i=1;i<400;i++){
-  const previous=ds(add(anchor,-7*i)),week=habitWeekProgress(h,previous,calendar,day);
+function habitWeekStreak(h,day,calendar=habitCalendar(h),current=habitWeekProgress(h,day,calendar),localDay=T){
+ const monday=habitWeekStart(day),open=ds(monday)<=localDay&&localDay<=ds(add(monday,6));
+ if(current.required&&current.done<current.required&&!open)return 0;
+ let n=current.required&&current.done>=current.required?1:0;
+ let date=add(monday,-7);
+ while(true){
+  const start=ds(date),week=habitWeekProgress(h,start,calendar,day);
   if(!week.hasWeekly||week.done<week.required)break;
-  if(week.required)n++;
+  if(week.required){
+   n++;
+  }else{
+   // Salte somente as semanas inteiras cobertas pela pausa e pela mesma regra semanal.
+   const end=ds(add(date,6)),p=calendar.pauseAt(end),rule=calendar.rule(end);
+   if(p&&rule.mode==='weekly'){
+    const boundary=rule.from&&rule.from>p.start?rule.from:p.start;
+    if(boundary<start){date=habitWeekStart(boundary);continue}
+   }
+  }
+  date=add(date,-7);
  }
  return n;
 }

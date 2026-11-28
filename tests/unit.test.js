@@ -126,7 +126,7 @@ test('hábitos preservam a regra anterior e pulam os dias fora da frequência e 
   assert.equal(calendar.status('2026-11-03'), 'paused');
   assert.equal(calendar.status('2026-11-04'), 'daily');
   assert.equal(h.log['2026-10-31'], 1);
-  assert.equal(habitDayStreak(h, '2026-11-06'), 4, 'o dia previsto em aberto ainda não quebra a sequência');
+  assert.equal(habitDayStreak(h, '2026-11-06', calendar, '2026-11-06'), 4, 'o dia previsto em aberto ainda não quebra a sequência');
   assert.equal(habitDayStreak(h, '2026-11-07'), 0, 'a falta de sexta quebra a sequência no sábado');
 });
 
@@ -142,8 +142,39 @@ test('hábitos semanais atravessam a virada do mês e uma semana toda pausada', 
   assert.equal(partial.done, 2, 'marcação no sábado pausado não cumpre a meta');
   assert.equal(habitWeekProgress(h, '2026-11-08', calendar).required, 0);
   assert.equal(habitWeekProgress(h, '2026-11-09', calendar).required, 2);
-  assert.equal(habitWeekStreak(h, '2026-11-09', calendar), 1);
+  assert.equal(habitWeekStreak(h, '2026-11-09', calendar, habitWeekProgress(h, '2026-11-09', calendar), '2026-11-09'), 1);
   assert.equal(h.log['2026-11-05'], 1);
+});
+
+test('hábitos encerram sequências por falta histórica e mantêm a tolerância no período atual', () => {
+  const { habitCalendar, habitDayStreak, habitWeekProgress, habitWeekStreak } = app;
+  const daily = { log: { '2026-11-20': 1 } };
+  const dayCalendar = habitCalendar(daily);
+  assert.equal(habitDayStreak(daily, '2026-11-21', dayCalendar, '2026-11-21'), 1);
+  assert.equal(habitDayStreak(daily, '2026-11-21', dayCalendar, '2026-11-22'), 0);
+  const weekly = { perWeek: 1, log: { '2026-11-15': 1 } };
+  const weekCalendar = habitCalendar(weekly), sunday = habitWeekProgress(weekly, '2026-11-22', weekCalendar);
+  assert.equal(habitWeekStreak(weekly, '2026-11-22', weekCalendar, sunday, '2026-11-22'), 1);
+  assert.equal(habitWeekStreak(weekly, '2026-11-22', weekCalendar, sunday, '2026-11-23'), 0);
+});
+
+test('hábitos atravessam pausas longas sem perder o último período cumprido', () => {
+  const { habitCalendar, habitSetRule, habitPlanPause, habitDayStreak, habitWeekProgress, habitWeekStreak } = app;
+  const daily = { log: { '2025-01-01': 1 } };
+  habitPlanPause(daily, '2025-01-02', '2026-11-27', '2025-01-02');
+  assert.equal(habitDayStreak(daily, '2026-11-28', habitCalendar(daily), '2026-11-28'), 1);
+
+  const weekly = { perWeek: 1, log: { '2016-12-31': 1 } };
+  habitPlanPause(weekly, '2017-01-02', '2026-11-22', '2017-01-02');
+  const streak = h => {
+    const calendar = habitCalendar(h), day = '2026-11-23';
+    return habitWeekStreak(h, day, calendar, habitWeekProgress(h, day, calendar), day);
+  };
+  assert.equal(streak(weekly), 1);
+
+  habitSetRule(weekly, { mode: 'daily' }, '2021-01-04');
+  habitSetRule(weekly, { mode: 'weekly', target: 1 }, '2022-01-03');
+  assert.equal(streak(weekly), 0, 'uma semana sem regra semanal interrompe a sequência mesmo durante a pausa');
 });
 
 test('mesclagem de hábitos converge nas duas ordens e guarda versões, pausas e logs', () => {
