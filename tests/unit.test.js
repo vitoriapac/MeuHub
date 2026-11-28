@@ -104,7 +104,7 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args) })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args) })',
     ctx
   );
 }
@@ -598,4 +598,60 @@ test('tarefas: espera preserva elegibilidade, revisão e mesclagem independente'
  assert.equal(a.taskReady({...task,wait:false}),true);assert.equal(a.taskReady({...task,done:true}),false);
  const base={tasks:[{...task,wait:false}]},local={tasks:[task]},remote={tasks:[{...base.tasks[0],t:'Novo título'}]},m=a.merge3(base,local,remote,[]);
  assert.equal(m.tasks[0].wait,true);assert.equal(m.tasks[0].t,'Novo título');assert.equal(m.tasks[0].due,task.due);assert.equal(m.tasks[0].hd,task.hd);
+});
+
+test('dependências: grafo profundo termina e detecta ciclo importado, autovínculo e ID ambíguo', () => {
+ const a=createAppSandbox();
+ a.S.tasks=Array.from({length:6000},(_,i)=>({
+  id:String(i),done:i>0,...(i<5999?{blockedBy:[String(i+1)]}:{})
+ }));
+ const [task,blocker]=a.S.tasks;
+ assert.equal(a.taskDependencyStatus(task),'done');
+ a.S.tasks.at(-1).blockedBy=[task.id];
+ assert.equal(a.taskDependencyStatus(task),'cycle');
+ assert.equal(a.taskReady(task),false);
+ assert.equal(a.taskDependencyStatus({...task,blockedBy:[task.id]}),'cycle');
+ a.S.tasks.at(-1).blockedBy=[];
+ a.S.tasks.push({...blocker});
+ assert.equal(a.taskDependencyStatus(task),'unavailable');
+});
+
+test('dependências: retomada vale para as conclusões conferidas, sem mudar a espera manual', () => {
+ const a=createAppSandbox(),blocker={id:'b',done:true,dd:'2026-11-27',completionRevision:'primeira'},task={id:'t',blockedBy:['b']};
+ a.S.tasks=[task,blocker];
+ assert.equal(a.taskDependencyStatus(task),'done');
+ assert.equal(a.taskReady(task),false);
+ task.reviewedDependencies=a.taskDependencyReviewVersion([blocker]);
+ assert.equal(a.taskReady(task),true);
+ assert.equal(a.taskReady({...task,wait:true}),false);
+ blocker.done=false;
+ assert.equal(a.taskDependencyStatus(task),'pending');
+ blocker.done=true;blocker.completionRevision='segunda';
+ assert.equal(a.taskDependencyStatus(task),'done');
+ assert.equal(a.taskReady(task),false);
+ blocker.archived=true;
+ assert.equal(a.taskDependencyStatus(task),'unavailable');
+ assert.equal(a.taskPaused(task),false);
+ a.S.tasks.pop();
+ assert.deepEqual(task.blockedBy,['b']);
+ assert.equal(a.taskDependencyStatus(task),'unavailable');
+});
+
+test('dependências: mescla adições e remoções independentes por ID e conserva ciclo resultante para conferência', () => {
+ const a=createAppSandbox(),base={tasks:[
+  {id:'a',t:'Original',blockedBy:['b','c']},{id:'b'},{id:'c'},{id:'d'},{id:'e'}
+ ]};
+ const local=structuredClone(base),remote=structuredClone(base),conflicts=[];
+ local.tasks[0].blockedBy=['b','d'];remote.tasks[0].blockedBy=['b','c','e'];
+ remote.tasks[0].t='Revisada';
+ remote.tasks[3].blockedBy=['a'];
+ const merged=a.merge3(base,local,remote,conflicts);
+ assert.deepEqual(Array.from(merged.tasks[0].blockedBy),['b','d','e']);
+ assert.equal(merged.tasks[0].t,'Revisada');
+ assert.deepEqual(conflicts,[]);
+ a.S.tasks=merged.tasks;
+ assert.equal(a.taskDependencyStatus(a.S.tasks[0]),'cycle');
+ assert.equal(a.taskReady(a.S.tasks[0]),false);
+ const restored=a.merge3(undefined,base,local);
+ assert.deepEqual(Array.from(restored.tasks[0].blockedBy),['b','c','d']);
 });

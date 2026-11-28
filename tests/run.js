@@ -480,6 +480,157 @@ async function main() {
     ['conferência guiada avisa falha de posição e preserva marcação quando salvar falha', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{const F=finInit(),ac=F.acc[0].id;F.tx=[{id:'a',t:'Mercado',d:T,k:'out',v:10,ac}];S.view='financas';S.ftab='lanc';S.fvw='mes';S.fac='';S.fmo=0;const original=Storage.prototype.setItem;Storage.prototype.setItem=function(k,v){if(k.includes('finance-review')||k==='hub-v1')throw new Error('sem espaço');return original.call(this,k,v)};try{financeReviewStart(T.slice(0,7),'');render({save:false});const warning=document.querySelector('[data-finance-review-session]').textContent.includes('somente enquanto esta página');document.querySelector('[data-a=finance-review-check]').click();return {warning,checked:!!F.tx[0].checked,pending:financeReviewRows(financeReviewState()).length}}finally{Storage.prototype.setItem=original}})()`);assert.deepEqual(r,{warning:true,checked:false,pending:1});
     }],
+    ['dependências: criação preserva dois vínculos no rascunho e exige retomada explícita', async () => {
+      await fresh(); await login('A');
+      await ev(`(()=>{
+        S.tasks=[{id:'a',t:'Confirmar a sala'},{id:'b',t:'Separar documentos'}];
+        S.view='tarefas'; S.filter='all'; render();
+        const f=$('#ftk');
+        f.elements.t.value='Enviar convite';
+        for(const choice of f.querySelectorAll('[name=blockedBy]'))choice.checked=true;
+        captureTaskDraft(f);
+      })()`);
+      await b.send('Page.reload');
+      await waitFor('SY.uid==="A"&&!!$("#ftk")','rascunho da tarefa com dependências');
+      const r=await ev(`(()=>{
+        const f=$('#ftk'),draft=new FormData(f).getAll('blockedBy');
+        f.requestSubmit();
+        const current=()=>S.tasks.find(t=>t.t==='Enviar convite'),id=current().id;
+        current().hd=T;current().bk={d:T,h:'10:00'};
+        const pending=!taskReady(current())&&!taskPaused(current())&&blocksOn(T).length===0;
+        const taskVisible=!!document.querySelector('[data-lid="tk:'+id+'"] input:disabled');
+        completeTask(S.tasks.find(t=>t.id==='a'),true);
+        completeTask(S.tasks.find(t=>t.id==='b'),true);
+        S.view='hoje';render();
+        const review=$('[data-task-dependency-review] [data-a=task-resume]');
+        const suggested=!!review&&!taskReady(current())&&!current().wait&&!current().waitReviewDate;
+        review.click();
+        const resumed=taskReady(current())&&blocksOn(T).some(t=>t.id===id);
+        const links=current().blockedBy;
+        S.fk={id,mode:'foco',run:true,end:Date.now()+20000,left:20000};
+        completeTask(S.tasks.find(t=>t.id==='b'),false);render();
+        const reopened=!taskReady(current())&&!S.fk.run&&blocksOn(T).length===0;
+        completeTask(S.tasks.find(t=>t.id==='b'),true);render();
+        return {draft,pending,taskVisible,suggested,resumed,links,reopened,again:!taskReady(current())&&!!$('[data-task-dependency-review] [data-a=task-resume]')};
+      })()`);
+      assert.deepEqual(r,{draft:['a','b'],pending:true,taskVisible:true,suggested:true,resumed:true,links:['a','b'],reopened:true,again:true});
+    }],
+    ['dependências: edição impede ciclos novos, mostra os importados e preserva referências indisponíveis', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        S.tasks=[{id:'a',t:'Preparar material'},{id:'b',t:'Conferir material',blockedBy:['a']}];
+        S.view='tarefas';S.filter='all';ED={t:'tk',id:'a'};render();
+        const form=$('#ftk-edit');
+        const self=!form.querySelector('[name=blockedBy][value=a]');
+        form.querySelector('[name=blockedBy][value=b]').checked=true;form.requestSubmit();
+        const cycleRejected=!S.tasks[0].blockedBy&&ED.id==='a';
+        const oldAccepted=validBackup({tasks:[{id:'legacy',t:'Antiga'}],events:[]});
+        const malformedRejected=!validBackup({tasks:[{id:'bad',blockedBy:[{}]}],events:[]});
+        const imported={tasks:[{id:'a',t:'Preparar material',blockedBy:['b','ausente']},{id:'b',t:'Conferir material',blockedBy:['a']}],events:[]};
+        const accepted=validBackup(imported);
+        installBackupData(imported,'bkfile');S.view='tarefas';render();
+        const importedWarning=$('#task-edit-dependencies').textContent.includes('Ciclo nas dependências');
+        const edit=$('#ftk-edit');
+        edit.querySelector('[name=blockedBy][value=b]').checked=false;edit.requestSubmit();
+        const remaining=S.tasks[0].blockedBy;
+        const unavailable=taskDependencyStatus(S.tasks[0])==='unavailable';
+        return {self,cycleRejected,oldAccepted,malformedRejected,accepted,importedWarning,remaining,unavailable};
+      })()`);
+      assert.deepEqual(r,{self:true,cycleRejected:true,oldAccepted:true,malformedRejected:true,accepted:true,importedWarning:true,remaining:['ausente'],unavailable:true});
+    }],
+    ['dependências: bloqueador arquivado ou removido reaparece com restauração e não solta vínculo', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        S.tasks=[{id:'b',t:'Confirmar inscrição',done:true},{id:'t',t:'Enviar documentos',blockedBy:['b']}];
+        S.view='tarefas';S.filter='all';render();
+        const row=()=>document.querySelector('[data-lid="tk:b"]');
+        row().querySelector('[data-a=task-archive]').click();
+        const archived=taskDependencyStatus(S.tasks.find(t=>t.id==='t'));
+        S.view='arquivados';render();$('[data-a=task-archive][data-id=b]').click();
+        const restored=taskDependencyStatus(S.tasks.find(t=>t.id==='t'));
+        S.view='tarefas';render();row().querySelector('[data-a=deltk]').click();
+        const missing=taskDependencyStatus(S.tasks.find(t=>t.id==='t'));
+        S.view='lixeira';render();$('[data-a=trres]').click();
+        const t=S.tasks.find(t=>t.id==='t');
+        return {archived,restored,missing,afterTrash:taskDependencyStatus(t),links:t.blockedBy};
+      })()`);
+      assert.deepEqual(r,{archived:'unavailable',restored:'done',missing:'unavailable',afterTrash:'done',links:['b']});
+    }],
+    ['dependências: confirmação recusa alteração concorrente e recorrência cria próxima ocorrência livre', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        const when=ds(add(today,1));
+        S.tasks=[{id:'b',t:'Pessoa respondeu',done:true,dd:T},{id:'t',t:'Fazer conferência',rc:'w',due:T,blockedBy:['b'],wait:true,waitFor:'Equipe',waitReviewDate:when}];
+        S.view='hoje';render();
+        const current=()=>S.tasks.find(t=>t.id==='t'),getButton=()=>$('[data-waiting-tasks] [data-a=task-resume]');
+        const reviewBeforeDate=!!getButton()&&current().waitReviewDate===when;
+        completeTask(S.tasks[0],false);completeTask(S.tasks[0],true);
+        getButton().click();
+        const refused=current().wait&&!taskReady(current());
+        getButton().click();
+        const resumed=taskReady(current())&&!current().wait;
+        completeTask(current(),true);
+        const next=S.tasks.find(t=>t.seriesId==='t');
+        return {reviewBeforeDate,refused,resumed,nextReady:taskReady(next),nextWait:next.wait,nextLinked:!!next.blockedBy,previousLinks:current().blockedBy};
+      })()`);
+      assert.deepEqual(r,{reviewBeforeDate:true,refused:true,resumed:true,nextReady:true,nextWait:false,nextLinked:false,previousLinks:['b']});
+    }],
+    ['dependências: reabertura invalida proposta de encaixe e exclui tarefa da distribuição', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        const b={id:'b',t:'Concluir pendência',done:true},t={id:'t',t:'Fazer tarefa',blockedBy:['b'],reviewedDependencies:taskDependencyReviewVersion([b])};
+        S.tasks=[b,t];S.view='agenda';S.mode='day';S.dy=1;render();
+        $('[data-a=fit-propose][data-id=t]').click();
+        const confirm=$('[data-a=fit-confirm][data-id=t]'),proposed=!!confirm;
+        completeTask(b,false);
+        confirm?.click();
+        const rejected=!t.bk&&!FIT,weekly=weeklyTaskChoices().find(x=>x.t.id==='t').reason;
+        S.view='tarefas';S.filter='blocked';render();
+        const stillVisible=!!$('[data-lid="tk:t"]'),noSchedule=!weeklyPlanSource(ds(add(today,1)),['t'],new Date());
+        return {proposed,rejected,weekly,stillVisible,noSchedule};
+      })()`);
+      assert.deepEqual(r,{proposed:true,rejected:true,weekly:'Bloqueada por tarefa pendente',stillVisible:true,noSchedule:true});
+    }],
+    ['dependências: edição e retomada conferem dados atuais sem sobrescrever outra aba', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        S.tasks=[{id:'a',t:'Confirmar horário',done:true},{id:'b',t:'Conferir agenda'},{id:'t',t:'Publicar agenda',blockedBy:['a']}];
+        S.view='tarefas';S.filter='all';ED={t:'tk',id:'t'};render();
+        const current=()=>S.tasks.find(t=>t.id==='t');
+        current().blockedBy.push('b');
+        const form=$('#ftk-edit');form.elements.t.value='Rascunho da edição';form.requestSubmit();
+        const staleEditPreserved=current().blockedBy.length===2&&current().t==='Publicar agenda'&&form.elements.t.value==='Rascunho da edição';
+        current().blockedBy=['a'];S.view='hoje';ED=null;render();
+        const otherTab=JSON.parse(localStorage.getItem('hub-v1'));
+        otherTab.tasks.find(t=>t.id==='t').blockedBy.push('b');
+        const persisted=JSON.stringify(otherTab);
+        localStorage.setItem('hub-v1',persisted);
+        $('[data-task-dependency-review] [data-a=task-resume]').click();
+        return {staleEditPreserved,retakeDenied:!taskReady(current()),preserved:localStorage.getItem('hub-v1')===persisted};
+      })()`);
+      assert.deepEqual(r,{staleEditPreserved:true,retakeDenied:true,preserved:true});
+    }],
+    ['dependências: revisão e edição funcionam com teclado e texto ampliado no celular', async () => {
+      await fresh(); await login('A');
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:812,deviceScaleFactor:1,mobile:true});
+      try{
+        const r=await ev(`(()=>{
+          document.documentElement.style.fontSize='200%'; S.themeMode='dark';S.pal='floresta';applyTheme();
+          S.tasks=[
+           {id:'t',t:'Aprovar a revisão dos documentos de viagem para toda a equipe',blockedBy:['a','b','indisponivel']},
+           {id:'a',t:'Revalidar os horários de atendimento de todas as pessoas inscritas'},
+           {id:'b',t:'Receber o orçamento atualizado',done:true}
+          ];
+          S.view='hoje';render();
+          const reviewFits=document.documentElement.scrollWidth<=innerWidth+1;
+          $('[data-task-dependency-review] [data-a=task-dependencies]').click();
+          const description=$('#task-edit-dependencies'),editorFits=document.documentElement.scrollWidth<=innerWidth+1,
+            focus=document.activeElement===description.querySelector('summary');
+          return {reviewFits,editorFits,focus,selected:new FormData($('#ftk-edit')).getAll('blockedBy')};
+        })()`);
+        assert.deepEqual(r,{reviewFits:true,editorFits:true,focus:true,selected:['a','b','indisponivel']});
+      }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
     ['espera futura não alerta e impede encaixe iniciado antes de esperar', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{S.tasks=[{id:'w',t:'Esperar retorno',done:false,p:'m',due:T,wait:true,waitReviewDate:ds(add(today,1))}];S.rem={on:true,tk:true,fat:false,hab:false};S.view='agenda';S.mode='week';render();const hidden=waitingTasks(true).length===0&&!attention().some(x=>x.id==='w');DR={k:'tp',id:'w'};document.querySelector('[data-day]').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true}));const notPlanned=!S.tasks[0].bk;S.tasks[0].waitReviewDate=T;return {hidden,notPlanned,due:waitingTasks(true).length===1}})()`);assert.ok(Object.values(r).every(Boolean),JSON.stringify(r));
     }],

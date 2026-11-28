@@ -310,3 +310,7 @@ A espera é configurada dentro das opções existentes da tarefa, com data de re
 ### 27/11/2026 — Distribuição semanal em Tarefas
 
 A seleção fica no menu da tarefa e no painel de distribuição. A ferramenta fica após a lista e apresenta a prévia em itens por dia, com carga atual, carga proposta e janelas disponíveis. Os motivos ficam junto a cada tarefa fora da seleção ou sem encaixe. A confirmação usa o botão principal depois da prévia e oferece o Desfazer existente.
+
+### 27/11/2026 — Dependências de tarefas
+
+Os bloqueadores ficam nas opções da tarefa, com o estado ao lado de cada vínculo. Hoje reúne as dependências prontas para retomada e as que precisam de correção. A retomada é explícita. A lista mantém as tarefas bloqueadas acessíveis e usa os mesmos itens, botões e filtros das demais tarefas.

@@ -32,6 +32,8 @@ function captureTaskDraft(form){
   const initial=field.tagName==='SELECT'?([...field.options].find(o=>o.defaultSelected)||field.options[0]).value:field.defaultValue;
   if(field.value!==initial)values[name]=field.value;
  }
+ const blockedBy=new FormData(form).getAll('blockedBy');
+ if(blockedBy.length)values.blockedBy=blockedBy;
  const date=form.elements.due;
  if(!date.value&&date._dtText?.value)values.dateText=date._dtText.value;
  const draft=Object.keys(values).length?values:null;
@@ -43,6 +45,7 @@ function restoreTaskDraft(wasOpen){
  for(const name of TASK_DRAFT_FIELDS){
   if(typeof draft[name]==='string')form.elements[name].value=draft[name];
  }
+ if(Array.isArray(draft.blockedBy))restoreTaskDependencyChoices(form,draft.blockedBy);
  form.querySelector('details').open=wasOpen??Object.keys(draft).some(name=>name!=='t');
  if(typeof draft.dateText==='string'){
   dtUp(form);
@@ -52,6 +55,21 @@ function restoreTaskDraft(wasOpen){
  }
  if(form.elements.wait.value==='yes')form.elements.wait.closest('details').open=true;
  showTaskDraft(form,draft,!localDraftFallback.has(taskDraftKey()));
+}
+function restoreTaskDependencyChoices(form,ids){
+ const section=form.querySelector('[data-task-dependency-links]');
+ if(!section)return;
+ const wanted=new Set(ids.filter(taskDependencyId)),options=[...section.querySelectorAll('[name=blockedBy]')];
+ for(const option of options){
+  option.checked=wanted.delete(option.value);
+  if(option.checked&&option.closest('[data-task-dependency-options]'))option.closest('details').open=true;
+ }
+ if(wanted.size){
+  const index=taskDependencyIndex(),list=section.querySelector('[data-linked-blockers]');
+  list.insertAdjacentHTML('beforeend',[...wanted].map(id=>taskDependencyOption(id,index.get(id),false)).join(''));
+  for(const option of list.querySelectorAll('[name=blockedBy]'))if(wanted.has(option.value))option.checked=true;
+ }
+ if(ids.length){section.hidden=false;section.open=true}
 }
 for(const type of ['input','change'])document.addEventListener(type,e=>{
  const form=e.target.form;
@@ -65,16 +83,32 @@ function taskEditTrigger(id){
  return [...document.querySelectorAll('[data-a="ed"][data-t="tk"]')].find(b=>b.dataset.id===id)?.closest('details')?.querySelector('summary');
 }
 function submitTask(form,editing){
- const v=Object.fromEntries(new FormData(form)),e=editing?cur('tk','tasks'):null;
+ const data=new FormData(form),v=Object.fromEntries(data),e=editing?cur('tk','tasks'):null;
  if(editing&&!e){toast('A tarefa foi removida.');return}
+ const oldIds=taskDependencyIds(e),blockedBy=[...new Set(data.getAll('blockedBy').filter(taskDependencyId))];
+ const changed=oldIds.length!==blockedBy.length||blockedBy.some(id=>!oldIds.includes(id));
+ if(stateStorageOwner()===null){toast('Os dados locais ou a conta mudaram. Reabra o Meu Hub para conferir.');return}
+ if(e&&form.dataset.taskDependencyBefore!==taskDependencyVersion(e)){
+  toast('Os vínculos ou a espera mudaram. Confira a tarefa atual antes de salvar.');return;
+ }
  const nl=(!e&&!v.due)?parseNL(v.t,{time:false}):{t:v.t.trim(),d:null};
  if(!nl.t.trim()){toast('Informe o nome da tarefa.');form.elements.t.focus();return}
  const o={t:nl.t,p:v.p,due:v.due||nl.d||'',dur:+v.dur||0,pj:(v.pj||'').trim(),rc:v.rc||'',tg:normTags(v.tg)};
  if(v.wait==='yes'&&!/^\d{4}-\d{2}-\d{2}$/.test(v.waitReviewDate||'')){toast('Escolha uma data para revisar a espera.');form.querySelectorAll('details').forEach(d=>d.open=true);return}
  Object.assign(o,{wait:v.wait==='yes',waitFor:(v.waitFor||'').trim().slice(0,240),waitReviewDate:v.waitReviewDate||''});
- const previous=S.tasks;
+ if(changed){
+  o.blockedBy=blockedBy;o.reviewedDependencies='';
+  const added=blockedBy.filter(id=>!oldIds.includes(id)),index=taskDependencyIndex();
+  if(added.length&&taskDependencyCycle({...e,blockedBy},index)){toast('O vínculo cria ou alcança um ciclo de dependências.');return}
+  if(added.some(id=>!index.get(id)||taskPaused(index.get(id)))){toast('Um bloqueador ficou indisponível. Confira a seleção antes de salvar.');return}
+ }
+ if(e?.wait&&!o.wait&&taskDependencyStops(taskDependencyStatus({...e,...o}))){
+  toast('Confira os bloqueadores e use Retomar tarefa para encerrar a espera.');return;
+ }
+ const previous=S.tasks,previousFocus=S.fk&&{...S.fk};
  S.tasks=e?previous.map(t=>t===e?{...t,...o}:t):[{id:uid(),done:false,...o},...previous];
- if(!save()){S.tasks=previous;return}
+ pauseUnavailableFocus();
+ if(!save()){S.tasks=previous;S.fk=previousFocus;return}
  if(editing){
   ED=null;render({save:false});
  }else{
@@ -312,12 +346,19 @@ function renderKeepDraft(opts,submittedForm){
  });
  const forms=PGV===S.view?[...document.querySelectorAll('#main form')]
   .filter(f=>f.id!=='ftk'&&f!==submittedForm)
-  .map(f=>({key:key(f),values:readDraft(f)}))
-  .filter(x=>x.key&&x.values.length):[];
+  .map(f=>{
+   const values=readDraft(f);
+   if(f.id!=='ftk-edit')return {key:key(f),values};
+   const changed=[...f.querySelectorAll('[name=blockedBy]')].some(x=>x.checked!==x.defaultChecked);
+   return {key:key(f),values,blockedBy:changed?new FormData(f).getAll('blockedBy'):null,before:f.dataset.taskDependencyBefore};
+  })
+  .filter(x=>x.key&&(x.values.length||x.blockedBy)):[];
  render(opts);
  forms.forEach(d=>{
   const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);
   if(!f)return;
+  if(d.before)f.dataset.taskDependencyBefore=d.before;
+  if(d.blockedBy)restoreTaskDependencyChoices(f,d.blockedBy);
   if(d.values.some(([,,dateText])=>dateText!==undefined))dtUp(f);
   for(const [name,value,dateText] of d.values){
    const x=f.elements.namedItem(name);if(!x)continue;
@@ -337,7 +378,7 @@ function revealFinanceTab(tabs=$('#main .ftabs')){
 }
 window.addEventListener('resize',()=>revealFinanceTab());
 function render(opts){
- pauseArchivedFocus();
+ pauseUnavailableFocus();
  if(contextNoteOrigin&&(S.view!=='notas'||contextNoteOrigin.owner!==SY.uid))contextNoteOrigin=null;
  if(S.view!=='backup'||Q){backupPending=null;backupMessage='';backupStatusGroup='copy'}
  const sameView=PGV===S.view,prevScroll=sameView?window.scrollY:0;
@@ -434,7 +475,7 @@ for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e
  // Deixe o clique terminar antes de alterar a posição das linhas da revisão semanal.
  if(items)setTimeout(()=>refreshWeeklyReviewItems(items),0);
 },true);
-const PAUSE_GUARD=new Set(['plan','review-plan','snooze','focus','fit','fitday','fit-propose','fit-confirm','rtplan','rtdeadline','dash-done']);
+const PAUSE_GUARD=new Set(['plan','review-plan','snooze','focus','fit','fitday','fit-propose','rtplan','rtdeadline','dash-done']);
 function readStepEpisode(r,d){
  r.season=r.season||1;
  r.episode=Math.max(0,(r.episode||0)+d);
@@ -444,7 +485,38 @@ function readStepEpisode(r,d){
  }
  toast('Episódio '+r.episode+(r.episodes?' de '+r.episodes:'')+' registrado');
 }
-function completeTask(t,done){t.done=done;t.dd=done?T:'';if(t.done&&t.rc&&!t.sp){t.sp=true;const nd=nextDue(t);S.tasks.splice(S.tasks.indexOf(t),0,{...t,id:uid(),seriesId:t.seriesId||t.id,bk:null,wait:false,waitFor:'',waitReviewDate:'',done:false,dd:'',sp:false,pm:0,due:nd,sub:(t.sub||[]).map(s=>({...s,id:uid(),done:false}))});toast('Próxima ocorrência criada para '+fmt(nd))}}
+function completeTask(t,done){
+ if(done&&taskBlocked(t)){toast('Confira os bloqueadores antes de concluir a tarefa.');return}
+ if(done&&!t.done)t.completionRevision=uid();
+ t.done=done;t.dd=done?T:'';
+ if(t.done&&t.rc&&!t.sp){
+  t.sp=true;
+  const nd=nextDue(t),{blockedBy,reviewedDependencies,completionRevision,...occurrence}=t;
+  S.tasks.splice(S.tasks.indexOf(t),0,{...occurrence,id:uid(),seriesId:t.seriesId||t.id,bk:null,wait:false,waitFor:'',waitReviewDate:'',done:false,dd:'',sp:false,pm:0,due:nd,sub:(t.sub||[]).map(s=>({...s,id:uid(),done:false}))});
+  toast('Próxima ocorrência criada para '+fmt(nd));
+ }
+}
+function resumeTask(id,button){
+ const t=S.tasks.find(x=>x.id===id&&!x.done&&!taskPaused(x)),status=taskDependencyStatus(t);
+ if(!t||taskDependencyStops(status)&&status!=='done'){
+  toast('Confira os bloqueadores antes de retomar a tarefa.');
+  renderKeepDraft({save:false});return;
+ }
+ if(!taskWaiting(t)&&status!=='done')return;
+ if(stateStorageOwner()===null||button.dataset.taskReviewVersion!==taskResumeVersion(t)){
+  toast('A tarefa ou os bloqueadores mudaram. Confira antes de retomar.');
+  renderKeepDraft({save:false});return;
+ }
+ const previous=S.tasks,next={...t,wait:false};
+ if(status==='done'){
+  const index=taskDependencyIndex();
+  next.reviewedDependencies=taskDependencyReviewVersion(taskDependencyIds(t).map(id=>index.get(id)));
+ }
+ S.tasks=previous.map(x=>x===t?next:x);
+ if(!save()){S.tasks=previous;return}
+ toast('Tarefa disponível. Prazo e planejamento mantidos.');
+ renderKeepDraft({save:false});
+}
 const TRASH_SNAP=new Set(['delev','delnote','deltk','dellk','clear','deltx','deltxg']);
 const FULL_RENDER_ACTIONS=new Set(['ed','edtx','edrec','edbill','fcancel','reccancel','billcancel','cancel']);
 const selectedBulkTasks=f=>[...f.querySelectorAll('[name=task]:checked:not(:disabled)')].map(x=>x.value);
@@ -799,14 +871,19 @@ const CLICK_ACTIONS={
  'project-next':(id,b)=>{const project=(S.projects||[]).find(x=>x.id===id&&!x.archived),t=S.tasks.find(x=>x.id===b.dataset.ref);if(project&&t&&taskReady(t)&&(project.refs||[]).some(r=>r.id==='tk:'+t.id))project.nextTask=project.nextTask===t.id?'':t.id},
  'project-unlink':(id,b)=>{const project=(S.projects||[]).find(x=>x.id===id&&!x.archived);if(project){project.refs=(project.refs||[]).filter(x=>x.id!==b.dataset.ref);if(b.dataset.ref==='tk:'+project.nextTask)project.nextTask=''}},
  'project-open':(id)=>{const r=lkItem(id);if(r&&r.ty==='tx'){ANALYSIS_CUT='';S.view='financas';S.fvw='mes';S.ftab='lanc';S.fmo=(+r.it.d.slice(0,4)-today.getFullYear())*12+(+r.it.d.slice(5,7)-1-today.getMonth());FQ=r.it.t;Q=''}else if(r)lkGo(id)},
- 'task-resume':(id)=>{const t=S.tasks.find(x=>x.id===id&&!taskPaused(x));if(t){t.wait=false;pauseArchivedFocus();toast('Tarefa disponível; prazo e planejamento mantidos.')}},
- 'task-archive':(id)=>{const t=S.tasks.find(x=>x.id===id);if(t){t.archived=!t.archived;auditLog(t.archived?'taskArchive':'taskRestore');pauseArchivedFocus();toast(t.archived?'Tarefa arquivada; histórico e vínculos preservados.':taskPaused(t)?'Tarefa restaurada, ainda pausada por uma meta arquivada.':'Tarefa restaurada.')}},
+ 'task-resume':(id,b)=>{resumeTask(id,b);return 'stop'},
+ 'task-dependencies':(id)=>{
+  const t=S.tasks.find(x=>x.id===id&&!taskPaused(x));if(!t)return 'stop';
+  lkGo('tk:'+id);S.tmode='list';ED={t:'tk',id};render({save:false});
+  $('#task-edit-dependencies > summary')?.focus({preventScroll:true});return 'stop';
+ },
+ 'task-archive':(id)=>{const t=S.tasks.find(x=>x.id===id);if(t){t.archived=!t.archived;auditLog(t.archived?'taskArchive':'taskRestore');pauseUnavailableFocus();toast(t.archived?'Tarefa arquivada; histórico e vínculos preservados.':taskPaused(t)?'Tarefa restaurada, ainda pausada por uma meta arquivada.':'Tarefa restaurada.')}},
  'meta-archive':(id)=>{
   const g=S.metas.find(x=>x.id===id);if(!g)return;
   if(!g.archived){
    const matches=S.tasks.filter(t=>!t.done&&goalTracks(g,t));
    if(matches.some(t=>typeof t.id!=='string'||!t.id)){toast('Não foi possível arquivar: há tarefa vinculada sem identificador.');return 'stop'}
-   g.pausedTaskIds=[...new Set(matches.flatMap(t=>[t.id,t.seriesId].filter(Boolean)))];g.archived=true;auditLog('goalArchive');pauseArchivedFocus();toast('Meta arquivada e tarefas acompanhadas pausadas.');
+   g.pausedTaskIds=[...new Set(matches.flatMap(t=>[t.id,t.seriesId].filter(Boolean)))];g.archived=true;auditLog('goalArchive');pauseUnavailableFocus();toast('Meta arquivada e tarefas acompanhadas pausadas.');
   }else{g.archived=false;auditLog('goalRestore');toast('Meta restaurada; outras pausas foram preservadas.')}
  },
  filter:(id)=>{S.filter=id},
@@ -839,9 +916,26 @@ const CLICK_ACTIONS={
  lkdel:(id)=>{if(LKP)lkSet(LKP.ref,id,false)},
  lkgo:(id)=>{lkGo(id)},
  // Encaixe & disponibilidade
- 'fit-propose':(id)=>{const t=S.tasks.find(x=>x.id===id&&taskReady(x)),d=ds(add(today,S.dy)),h=t&&autoSlot(d,t.dur||30,t.id);if(h)FIT={id,d,h,dur:t.dur||30,bk:JSON.stringify(t.bk||null)};else{FIT=null;toast('Sem espaço livre nas janelas configuradas')}},
+ 'fit-propose':(id)=>{
+  const owner=stateStorageOwner();
+  if(!owner){toast('Os dados locais ou a conta mudaram. Reabra o Meu Hub para conferir.');return 'stop'}
+  const t=S.tasks.find(x=>x.id===id&&taskReady(x)),d=ds(add(today,S.dy)),h=t&&autoSlot(d,t.dur||30,t.id);
+  FIT=h?{id,d,h,dur:t.dur||30,bk:JSON.stringify(t.bk||null),owner,dependencyVersion:taskResumeVersion(t)}:null;
+  if(!FIT)toast('Sem espaço livre nas janelas configuradas');
+ },
  'fit-cancel':()=>{FIT=null},
- 'fit-confirm':(id)=>{const t=S.tasks.find(x=>x.id===id&&taskReady(x)),d=ds(add(today,S.dy)),p=FIT;if(t&&p&&p.id===id&&p.d===d&&p.dur===(t.dur||30)&&p.bk===JSON.stringify(t.bk||null)&&autoSlot(d,p.dur,t.id)===p.h){t.bk={d,h:p.h};FIT=null;toast('Tarefa encaixada às '+p.h);warnPlan(d,t.id)}else{FIT=null;toast('A agenda mudou. Solicite uma nova sugestão.')}},
+ 'fit-confirm':(id)=>{
+  const t=S.tasks.find(x=>x.id===id&&taskReady(x)),d=ds(add(today,S.dy)),p=FIT;FIT=null;
+  if(!t||!p||p.id!==id||p.d!==d||p.owner!==stateStorageOwner()||p.dependencyVersion!==taskResumeVersion(t)||
+     p.dur!==(t.dur||30)||p.bk!==JSON.stringify(t.bk||null)||autoSlot(d,p.dur,t.id)!==p.h){
+   toast('A agenda mudou. Solicite uma nova sugestão.');renderKeepDraft({save:false});return 'stop';
+  }
+  const previous=t.bk;
+  t.bk={d,h:p.h};
+  if(!save()){if(previous===undefined)delete t.bk;else t.bk=previous;FIT=p;return 'stop'}
+  toast('Tarefa encaixada às '+p.h);warnPlan(d,t.id);
+  renderKeepDraft({save:false});return 'stop';
+ },
  fit:(id)=>{const t=S.tasks.find(x=>x.id===id),k=ds(add(today,S.dy));if(t){const h=autoSlot(k,t.dur||30,t.id);if(h){t.bk={d:k,h};warnPlan(k,t.id)}else toast('Sem espaço livre nas janelas configuradas')}},
  fitday:(id)=>{const t=S.tasks.find(x=>x.id===id);if(t&&!t.done&&!t.bk){const h=autoSlot(T,t.dur||30,t.id);if(h){t.bk={d:T,h};toast('Tarefa encaixada às '+h+(t.dur?'':' por 30 min'));warnPlan(T,t.id)}else toast('Sem espaço livre hoje nas janelas configuradas')}},
  unbk:(id)=>{const t=S.tasks.find(x=>x.id===id);if(t)t.bk=null},
@@ -1010,7 +1104,7 @@ const CLICK_ACTIONS={
  'rd-tag':(id)=>{RD.tag=RD.tag===id?'':id},
  'rd-yr':(id)=>{if(id==='all')RD.yr='all';else if(id==='0')RD.yr=0;else RD.yr=Math.min(0,(typeof RD.yr==='number'?RD.yr:0)+ +id)},
  'rd-reread':(id)=>{const r=(S.reads||[]).find(x=>x.id===id);if(r){r.rereads=(r.rereads||0)+1;toast((isVisualMedia(r)?'Reassistido ':'Relido ')+r.rereads+'×')}},
- 'rd-plan-today':(id)=>{const r=(S.reads||[]).find(x=>x.id===id);if(!r)return;const pref=isVisualMedia(r)?'Assistir: ':r.k==='podcast'?'Ouvir: ':'Ler: ',title=pref+r.t;let tk=S.tasks.find(t=>!t.done&&!taskPaused(t)&&(t.t===title||lkOf('rd:'+r.id).includes('tk:'+t.id)));if(tk&&taskWaiting(tk)){toast('Retome a tarefa aguardando antes de planejar a sessão.');return 'stop'}if(tk)tk.hd=T;else{const nid=uid();S.tasks.unshift({id:nid,t:title,done:false,p:'m',due:'',hd:T,dur:30});lkSet('rd:'+r.id,'tk:'+nid,true)}toast('Sessão planejada para hoje')},
+ 'rd-plan-today':(id)=>{const r=(S.reads||[]).find(x=>x.id===id);if(!r)return;const pref=isVisualMedia(r)?'Assistir: ':r.k==='podcast'?'Ouvir: ':'Ler: ',title=pref+r.t;let tk=S.tasks.find(t=>!t.done&&!taskPaused(t)&&(t.t===title||lkOf('rd:'+r.id).includes('tk:'+t.id)));if(tk&&!taskReady(tk)){toast('Confira a situação da tarefa antes de planejar a sessão.');return 'stop'}if(tk)tk.hd=T;else{const nid=uid();S.tasks.unshift({id:nid,t:title,done:false,p:'m',due:'',hd:T,dur:30});lkSet('rd:'+r.id,'tk:'+nid,true)}toast('Sessão planejada para hoje')},
  'rd-quote-del':(id,b)=>{const r=(S.reads||[]).find(x=>x.id===id);if(r&&Array.isArray(r.quotes))r.quotes=r.quotes.filter(q=>q.id!==b.dataset.q)},
  delrd:(id)=>{S.reads=S.reads.filter(x=>x.id!==id)},
  rfk:(id)=>{S.rk=id},
@@ -1046,8 +1140,13 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('[data-a]');if(!b)return;
  const a=b.dataset.a,id=b.dataset.id;
  const cancelledTask=a==='cancel'&&ED?.t==='tk'?ED.id:null;
- if(PAUSE_GUARD.has(a)&&taskWaiting(S.tasks.find(t=>t.id===id))){toast('Retome a tarefa antes de planejar ou iniciar foco.');return}
- if(PAUSE_GUARD.has(a)&&taskPaused(S.tasks.find(t=>t.id===id))){toast('Restaure a tarefa ou a meta antes de continuar.');return}
+ if(PAUSE_GUARD.has(a)){
+  const task=S.tasks.find(t=>t.id===id);
+  if(!task)return;
+  if(taskPaused(task)){toast('Restaure a tarefa ou a meta antes de continuar.');return}
+  if(taskBlocked(task)){toast('Confira os bloqueadores antes de planejar ou iniciar foco.');return}
+  if(taskWaiting(task)){toast('Retome a tarefa antes de planejar ou iniciar foco.');return}
+ }
  const early=CLICK_EARLY[a];if(early){early(b,id,e,a);return}
  if(b.tagName==='A'||b.type==='checkbox')return;
  e.preventDefault();
@@ -1072,7 +1171,7 @@ document.addEventListener('click',e=>{
 function validBackup(d){
  const obj=x=>!!x&&typeof x==='object'&&!Array.isArray(x),list=x=>Array.isArray(x)&&x.every(obj),optional=(o,k,test)=>o[k]===undefined||test(o[k]),str=x=>typeof x==='string',date=x=>str(x)&&/^\d{4}-\d{2}-\d{2}$/.test(x)&&!Number.isNaN(new Date(x+'T12:00').getTime())&&ds(new Date(x+'T12:00'))===x;
  if(!obj(d)||!list(d.tasks)||!list(d.events))return false;
- if(d.tasks.some(x=>x.wait&&!date(x.waitReviewDate)||!optional(x,'wait',v=>typeof v==='boolean')||!optional(x,'waitFor',str)||!optional(x,'waitReviewDate',v=>v===''||date(v))||!optional(x,'seriesId',str)||!optional(x,'archived',v=>typeof v==='boolean')||!optional(x,'t',str)||!optional(x,'due',str)||!optional(x,'hd',str)||!optional(x,'dd',str)||!optional(x,'sub',list)))return false;
+ if(d.tasks.some(x=>x.wait&&!date(x.waitReviewDate)||!optional(x,'wait',v=>typeof v==='boolean')||!optional(x,'waitFor',str)||!optional(x,'waitReviewDate',v=>v===''||date(v))||!optional(x,'blockedBy',v=>Array.isArray(v)&&v.every(taskDependencyId))||!optional(x,'reviewedDependencies',str)||!optional(x,'completionRevision',str)||!optional(x,'seriesId',str)||!optional(x,'archived',v=>typeof v==='boolean')||!optional(x,'t',str)||!optional(x,'due',str)||!optional(x,'hd',str)||!optional(x,'dd',str)||!optional(x,'sub',list)))return false;
  if(d.events.some(x=>!str(x.t)||!date(x.d)||!str(x.h)))return false;
  for(const k of ['notes','links','habits','metas','projects','history','inbox','reads','trash','lnk','sp'])if(!optional(d,k,list))return false;
  for(const k of ['fin','dia','fm','rev','revm','fpj','rem','rot','rotPrefs','revprefs'])if(!optional(d,k,obj))return false;

@@ -48,6 +48,11 @@ const syncPanel=()=>{
  if(DBr)return head+btns+`<p class="empty" style="padding:0">Conectado${FB.email?' como <strong>'+esc(FB.email)+'</strong>':''}. Seus dados ficam guardados na sua conta e só você tem acesso. Alterações feitas em aparelhos diferentes são mescladas item a item. "Enviar" e "Trazer" substituem o outro lado e pedem um segundo clique para confirmar.</p></div>`;
  return head+'<div class="bar"><button class="pill dark" data-a="fblogin">Entrar com o Google</button></div><p class="empty" style="padding:0">Sem entrar, os dados ficam só neste navegador. O Backup acima continua funcionando.</p></div>'};
 const jeq=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function mergeTaskDependencies(base,local,remote){
+ const b=new Set(taskDependencyIds({blockedBy:base})),l=new Set(taskDependencyIds({blockedBy:local})),r=new Set(taskDependencyIds({blockedBy:remote}));
+ // Com uma base comum, uma remoção explícita vence uma cópia inalterada.
+ return [...new Set([...l,...r])].filter(id=>!b.has(id)||l.has(id)&&r.has(id));
+}
 function projectCompletionState(project){
  const {status,completedOn}=project;
  return status==='done'&&completedOn&&projectDate(completedOn)?{status,completedOn}:{status};
@@ -68,10 +73,16 @@ function merge3(b,l,r,conflicts,path=[]){
    return out}
   if(conflicts)conflicts.push({path,local:l,remote:r});return l}
  if(l&&r&&typeof l==='object'&&typeof r==='object'&&!Array.isArray(l)&&!Array.isArray(r)){
-  const project=path.length===2&&path[0]==='projects',differentStatus=project&&l.status!==r.status,o={};
+  const record=path.length===2&&path[1]&&typeof path[1]==='object',task=record&&path[0]==='tasks',project=path.length===2&&path[0]==='projects',differentStatus=project&&l.status!==r.status,o={};
   new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{
    if(differentStatus&&(k==='status'||k==='completedOn'))return;
    const bi=b&&typeof b==='object'?b[k]:undefined,li=l[k],ri=r[k];
+   if(task&&k==='blockedBy'){o[k]=mergeTaskDependencies(bi,li,ri);return}
+   if(task&&(k==='completionRevision'||k==='reviewedDependencies')){
+    const value=jeq(bi,li)?ri:jeq(bi,ri)||li===ri||k==='completionRevision'?li:'';
+    if(value!==undefined)o[k]=value;
+    return;
+   }
    if(!(k in r)){if(!(bi!==undefined&&jeq(bi,li)))o[k]=li}else if(!(k in l)){if(!(bi!==undefined&&jeq(bi,ri)))o[k]=ri}else if(k==='updatedAt'&&l.id===r.id&&typeof l.b==='string'&&typeof r.b==='string'&&Number.isFinite(li)&&Number.isFinite(ri))o[k]=Math.max(li,ri);else o[k]=merge3(bi,li,ri,conflicts,[...path,k])});
   if(differentStatus){
    const local=projectCompletionState(l),remote=projectCompletionState(r);

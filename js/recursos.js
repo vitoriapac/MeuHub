@@ -43,7 +43,7 @@ function busca(){
  const q=norm(Q),h=x=>norm(x).includes(q),F=finInit(),v=n=>`data-v="${n}"`;
  const sec=(ti,arr,fn,go)=>{if(!arr.length)return '';const sh=arr.slice(0,15);return `<h2>${ti} (${arr.length})</h2>`+sh.map(x=>`<button class="item" style="width:100%;border:0;text-align:left;cursor:pointer;color:inherit" ${go(x)}><div class="t">${fn(x)}</div></button>`).join('')+(arr.length>sh.length?`<p class="empty" style="padding:var(--space-1) 0 var(--space-2)">Mais ${arr.length-sh.length} resultados. Refine a busca.</p>`:'')};
  const out=sec('Caixa de entrada',(S.inbox||[]).filter(x=>h(x.t)),x=>esc(x.t),()=>v('hoje'))
- +sec('Tarefas',S.tasks.filter(t=>!taskPaused(t)&&(h(t.t)||h(t.tg)||h(t.pj)||h(t.waitFor))),t=>`${esc(t.t)}<small>${t.done?'Concluída':taskWaiting(t)?'Aguardando':'Pendente'}${t.due?', prazo '+fmt(t.due):''}</small>`,()=>v('tarefas'))
+ +sec('Tarefas',S.tasks.filter(t=>!taskPaused(t)&&(h(t.t)||h(t.tg)||h(t.pj)||h(t.waitFor))),t=>`${esc(t.t)}<small>${t.done?'Concluída':taskBlocked(t)?TASK_DEPENDENCY_LABELS[taskDependencyStatus(t)]:taskWaiting(t)?'Aguardando':'Pendente'}${t.due?', prazo '+fmt(t.due):''}</small>`,()=>v('tarefas'))
  +sec('Eventos',S.events.filter(e=>h(e.t)||h(e.d)||h(e.tg)),e=>`${esc(e.t)}<small>${fmt(e.d)} às ${e.h}</small>`,()=>v('agenda'))
  +sec('Notas',S.notes.filter(n=>h(n.t)||h(plain(n.b))||h(n.f)||h(n.g)||(n.items||[]).some(x=>h(x.t))),n=>`${esc(n.t||'Sem título')}<small data-priv-text>${esc(plain(n.b).slice(0,90))}</small>`,n=>`data-a="lkgo" data-id="nt:${esc(n.id)}"`)
  +sec('Links',S.links.filter(l=>h(l.n)||h(l.u)||h(l.tg)||h(l.cat)),l=>`${esc(l.n)}<small>${esc(l.u)}</small>`,()=>v('links'))
@@ -362,7 +362,7 @@ const fdur=m=>m<60?m+' min':(m%60?Math.floor(m/60)+'h'+String(m%60).padStart(2,'
 const capM=()=>Math.round((+S.cap||8)*60);
 function taskMinutes(t){const minutes=Number(t.dur);return Number.isSafeInteger(minutes)&&minutes>0?minutes:30}
 const blkEnd=t=>hm(Math.min(1439,mm(t.bk.h)+taskMinutes(t)));
-const blocksOn=k=>S.tasks.filter(t=>!taskPaused(t)&&!taskWaiting(t)&&t.bk&&t.bk.d===k).map(t=>({id:t.id,t:t.t,h:t.bk.h,e:blkEnd(t),blk:1,done:t.done}));
+const blocksOn=k=>S.tasks.filter(t=>t.bk?.d===k&&(t.done?!taskPaused(t):taskReady(t))).map(t=>({id:t.id,t:t.t,h:t.bk.h,e:blkEnd(t),blk:1,done:t.done}));
 const plannedWithoutBlock=k=>S.tasks.filter(t=>taskReady(t)&&t.bk?.d!==k&&t.hd===k);
 function dayLoad(k,{events=evOn(k),blocks=blocksOn(k),planned=plannedWithoutBlock(k)}={}){
  const iv=[...events,...blocks].map(sp).sort((a,b)=>a[0]-b[0]);let tot=0,c=null;
@@ -381,7 +381,8 @@ function weeklyTaskChoices(){
  const counts=new Map();
  for(const t of S.tasks)counts.set(t.id,(counts.get(t.id)||0)+1);
  return S.tasks.map(t=>{
-  const status=taskReady(t)?'':t.done?'Concluída':taskPaused(t)?'Arquivada':taskWaiting(t)?'Aguardando retorno':'Indisponível para execução';
+  const dependency=taskDependencyStatus(t);
+  const status=t.done?'Concluída':taskPaused(t)?'Arquivada':taskDependencyStops(dependency)?TASK_DEPENDENCY_LABELS[dependency]:taskWaiting(t)?'Aguardando retorno':'';
   const reason=status||(
    t.rc?'Recorrente':t.bk?'Horário fixo':typeof t.id!=='string'||!t.id?'Sem identificador':
    counts.get(t.id)>1?'Identificador duplicado':'');
