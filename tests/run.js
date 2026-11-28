@@ -967,6 +967,36 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.deepStrictEqual(r.visible,['original']);assert.ok(r.editDraft);assert.match(r.noAccount[0],/conta ou o cartão salvo não está mais disponível/);
       assert.deepStrictEqual(r.noAccount.slice(1),['b','in','outro']);assert.match(r.noTag,/etiqueta salva não está mais disponível/);assert.match(r.noCategory,/categoria salva não está mais disponível/);
     }],
+    ['consultas favoritas no extrato preservam o ciclo e o limite ao pagar fatura', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        const F=finInit(),card={id:'card',n:'Cartão',ty:'card',close:28,due:10,ini:0};
+        F.acc=[{id:'bank',n:'Conta',ty:'cc',ini:500},card];F.tx=[];
+        S.view='financas';S.fvw='mes';S.ftab='lanc';S.fac='';S.fmo=0;
+        const cycle=invoice(card);
+        F.tx=[{id:'buy',t:'Compra do ciclo',k:'out',cat:'Outros',d:cycle.end,ac:card.id,v:100},
+          {id:'partial',t:'Pagamento parcial',k:'tr',d:T,ac:'bank',to:card.id,invoice:cycle.end,v:40}];
+        render({save:false});$('#tx-filters').open=true;
+        const favorite=$('#favorite-create-lanc');favorite.elements.name.value='Extrato completo';favorite.requestSubmit();
+        const startPayment=()=>{
+          $('[data-a=ftab][data-id=contas]').click();
+          $('#fin-cards [data-a=payinv][data-id=card]').click();
+          const before=$('#ffin').elements.invoice?.value||'';
+          $('#tx-filters').open=true;$('[data-a=favorite-query-apply]').click();
+          const form=$('#ffin');return {form,before,after:new FormData(form).get('invoice')};
+        };
+        const rejected=startPayment();rejected.form.elements.v.value='61';rejected.form.requestSubmit();
+        const refused=[F.tx.length,invoice(card).left,$('#toast').textContent];
+        if(F.tx.length!==2)return {cycle:cycle.end,markers:[rejected.before,rejected.after],refused};
+        const payment=startPayment();payment.form.requestSubmit();
+        const posted=F.tx.find(t=>t.id!=='partial'&&t.k==='tr');
+        return {cycle:cycle.end,markers:[rejected.before,rejected.after,payment.after],refused,
+          paid:[posted?.invoice,posted?.v,invoice(card).paid,invoice(card).left],fresh:!$('#ffin').elements.invoice};
+      })()`);
+      assert.deepStrictEqual(r.markers,[r.cycle,r.cycle,r.cycle]);
+      assert.deepStrictEqual(r.refused.slice(0,2),[2,60]);assert.match(r.refused[2],/valor restante da fatura/);
+      assert.deepStrictEqual(r.paid,[r.cycle,60,100,0]);assert.ok(r.fresh);
+    }],
     ['consultas favoritas de notas reaplicam os filtros por teclado e mascaram nomes e busca a 320 px', async () => {
       await fresh();await login('A');
       await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:844,mobile:true,deviceScaleFactor:1});

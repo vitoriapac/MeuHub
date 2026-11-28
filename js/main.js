@@ -468,6 +468,7 @@ function positionAgendaWeek(previous){
 function renderKeepDraft(opts,submittedForm){
  const key=f=>{
   const {shoppingForm,shoppingEdit,item,projectEdit,projectLink,projectReview}=f.dataset;
+  if(f.id==='ffin')return 'ffin:'+(f.dataset.txEditId||'');
   if(f.id)return 'id:'+f.id;
   if(shoppingForm)return 'shopping:'+shoppingForm;
   if(shoppingEdit)return 'edit:'+shoppingEdit+':'+item;
@@ -491,7 +492,9 @@ function renderKeepDraft(opts,submittedForm){
     const weekdays=days.some(x=>x.checked!==x.defaultChecked)?days.filter(x=>x.checked).map(x=>x.value):null;
     return {key:key(f),values,weekdays};
    }
-   if(f.id==='ffin')return {key:key(f),values,financeOptions:{advanced:f.classList.contains('advo'),applySame:f.elements.applySame?.checked}};
+   if(f.id==='ffin')return {key:key(f),values,financeOptions:{
+    advanced:f.classList.contains('advo'),applySame:f.elements.applySame?.checked,invoiceField:f.querySelector('input[type=hidden][name=invoice]')
+   }};
    if(f.id!=='ftk-edit')return {key:key(f),values};
    const changed=[...f.querySelectorAll('[name=blockedBy]')].some(x=>x.checked!==x.defaultChecked);
    return {key:key(f),values,blockedBy:changed?new FormData(f).getAll('blockedBy'):null,before:f.dataset.taskDependencyBefore};
@@ -513,7 +516,8 @@ function renderKeepDraft(opts,submittedForm){
   if(f.querySelector('[data-habit-weekdays]'))habitUpdateWeekdays(f);
   if(f.dataset.projectEdit)updateProjectDateFields(f);
   if(d.financeOptions){
-   const {advanced,applySame}=d.financeOptions;
+   const {advanced,applySame,invoiceField}=d.financeOptions;
+   if(invoiceField)f.append(invoiceField);
    syncTransactionFormKind(f);
    trValid(f);
    if(f.classList.contains('advo')!==advanced)f.querySelector('[data-a=adv]')?.click();
