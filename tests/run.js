@@ -1647,6 +1647,46 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
     ['histórico migra registros locais sem duplicar e mescla aparelhos', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{const now=Date.now();S.history=[];localStorage.setItem(AUDIT_KEY,JSON.stringify([{type:'reviewStart',at:now},{type:'reviewStart',at:now},{type:'reviewStart',at:now-91*864e5}]));auditMigrate();auditMigrate();const migrated=JSON.parse(JSON.stringify(S.history)),base={history:[]},local={history:[...migrated,{id:'device-a',type:'archive',at:now}]},remote={history:[migrated[0],{id:'device-b',type:'restore',at:now}]},merged=merge3(base,local,remote,[]);return {migrated: migrated.length,legacy:JSON.parse(localStorage.getItem(AUDIT_KEY)).length,ids:auditClean(merged.history).map(x=>x.id),valid:validBackup({...pick(),history:merged.history})}})()`);assert.strictEqual(r.migrated,2);assert.strictEqual(r.legacy,2);assert.strictEqual(new Set(r.ids).size,4);assert.ok(r.valid);
     }],
+    ['desfazer e refazer gravam a expiração da lixeira sem perder dados se faltar espaço', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        const realNow=Date.now,set=Storage.prototype.setItem;
+        let now=realNow();Date.now=()=>now;
+        try{
+          S.view='lixeira';S.focus='Antes';S.tasks=[{id:'live',t:'Tarefa',wait:true,waitReviewDate:T}];S.notes=[];
+          S.trash=[['first',100],['second',200],['keep',864e5]].map(([id,left])=>({id:'nt:'+id,ty:'nt',it:{id,t:id},at:now-TRD+left,b:id,lb:id}));
+          S.lnk=S.trash.map(item=>({id:item.id+'|tk:live',a:item.id,b:'tk:live',at:now-2*864e5}));
+          S.history=[{id:'old',type:'reviewStart',at:now}];
+          render();undoReset();S.focus='Depois';S.tasks[0].wait=false;
+          S.fk={id:'live',mode:'foco',run:true,end:now+60_000};save();
+          const inspect=state=>({focus:state.focus,trash:state.trash.map(t=>t.it.id),links:state.lnk.map(l=>l.a),audit:state.history.map(e=>e.type).sort()});
+          const copy=()=>JSON.stringify([S,UH,UR,ULast,UTime,localStorage.getItem('hub-v1'),IDB_Q?.data]);
+          const fail=selector=>{
+            const before=copy();
+            Storage.prototype.setItem=function(k,v){if(k==='hub-v1')throw new DOMException('quota','QuotaExceededError');return set.call(this,k,v)};
+            try{$(selector).click()}finally{Storage.prototype.setItem=set}
+            return {unchanged:copy()===before,message:$('#toast').textContent};
+          };
+          const versions=()=>[S,JSON.parse(localStorage.getItem('hub-v1')),JSON.parse(IDB_Q.data),JSON.parse(ULast)].map(inspect);
+          now+=150;
+          const failedUndo=fail('#ub');$('#ub').click();
+          const undone=versions(),undoView=$('#main').textContent;
+          const paused=[S,JSON.parse(localStorage.getItem('hub-v1')),JSON.parse(IDB_Q.data)].every(state=>state.fk?.run===false);
+          now+=100;
+          const failedRedo=fail('#rb');$('#rb').click();
+          return {failedUndo,failedRedo,paused,undone,undoView,redone:versions(),redoView:$('#main').textContent};
+        }finally{Date.now=realNow}
+      })()`);
+      assert.ok(r.failedUndo.unchanged);assert.match(r.failedUndo.message,/Não foi possível desfazer/);
+      assert.ok(r.failedRedo.unchanged);assert.match(r.failedRedo.message,/Não foi possível refazer/);
+      assert.ok(r.paused);
+      const undone={focus:'Antes',trash:['second','keep'],links:['nt:second','nt:keep'],audit:['reviewStart','undo']};
+      const redone={focus:'Depois',trash:['keep'],links:['nt:keep'],audit:['redo','reviewStart','undo']};
+      assert.deepStrictEqual(r.undone,[undone,undone,undone,undone]);
+      assert.deepStrictEqual(r.redone,[redone,redone,redone,redone]);
+      assert.match(r.undoView,/second/);assert.doesNotMatch(r.undoView,/first/);
+      assert.match(r.redoView,/keep/);assert.doesNotMatch(r.redoView,/second/);
+    }],
     ['desfazer preserva histórico e registra a reversão', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{S.history=[];S.tasks=[{id:'t',t:'Tarefa',done:false,p:'m'}];S.view='tarefas';render();undoReset();document.querySelector('[data-a=task-archive][data-id=t]').click();undo();return {archived:!!S.tasks[0].archived,types:auditRead().map(x=>x.type)}})()`);assert.ok(!r.archived);assert.ok(r.types.includes('taskArchive')&&r.types.includes('undo'));
     }],

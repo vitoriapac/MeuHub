@@ -78,18 +78,21 @@ function restoreUndo(redoing){
   toast('Os dados locais ou a conta mudaram. Reabra o Meu Hub para conferir as alterações.');
   return;
  }
- const current=pick(),previous=ULast;
+ const current={...S,fk:S.fk&&{...S.fk}},previous=ULast;
  applyState(JSON.parse(from.at(-1)));
  S.history=current.history;
  auditLog(redoing?'redo':'undo');
- ULast=pickJSON();
- if(!save()){
-  applyState(current);S.history=current.history;ULast=previous;
+ const rendered=render({save:false,commit:()=>{
+  ULast=pickJSON();
+  if(!save())return false;
+  from.pop();to.push(previous);UTime=0;
+  return true;
+ }});
+ if(rendered===false){
+  S=current;applyTheme();applyA11y();ULast=previous;
   toast('Não foi possível '+action+'. Tente novamente após liberar espaço.');
   return;
  }
- from.pop();to.push(previous);UTime=0;
- render({save:false});
  toast(redoing?'Refeito.':'Desfeito. Ctrl+Shift+Z refaz.');
 }
 function undo(){restoreUndo(false)}

@@ -337,8 +337,7 @@ function revealFinanceTab(tabs=$('#main .ftabs')){
 }
 window.addEventListener('resize',()=>revealFinanceTab());
 function render(opts){
- dayPending=false;remoteRenderPending=false;pauseArchivedFocus();
- contextReviewChanged=false;
+ pauseArchivedFocus();
  if(contextNoteOrigin&&(S.view!=='notas'||contextNoteOrigin.owner!==SY.uid))contextNoteOrigin=null;
  if(S.view!=='backup'||Q){backupPending=null;backupMessage='';backupStatusGroup='copy'}
  const sameView=PGV===S.view,prevScroll=sameView?window.scrollY:0;
@@ -350,7 +349,13 @@ function render(opts){
  const oldTab=oldTabs?.querySelector('[aria-pressed="true"]')?.dataset.id,oldTabScroll=oldTabs?.scrollLeft||0;
  const taskOptionsOpen=$('#task-create-options')?.open;
  const oldRail=$('#agenda-week'),oldWeek=oldRail?{start:oldRail.dataset.start,scrollLeft:oldRail.scrollLeft}:null;
- $('#main').innerHTML=Q?busca():V[S.view]();
+ const content=Q?busca():V[S.view]();
+ trashSweep();
+ // A geração da tela também pode normalizar dados que fazem parte da gravação.
+ if(opts?.commit&&!opts.commit())return false;
+ dayPending=false;remoteRenderPending=false;
+ contextReviewChanged=false;
+ $('#main').innerHTML=content;
  positionAgendaWeek(oldWeek);
  const tabs=S.view==='financas'&&!Q?$('#main .ftabs'):null;
  if(tabs&&tabs.scrollWidth>tabs.clientWidth){
@@ -367,7 +372,7 @@ function render(opts){
  if(impRestOpen&&$('[data-imp-rest]'))$('[data-imp-rest]').open=true;
  if(txBulkOpen&&$('[data-tx-bulk]'))$('[data-tx-bulk]').open=true;
  renderMenu();refreshDailySummary();document.querySelectorAll('.nav[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view&&!Q));
- pomoDraw();fillTags();updU();trashSweep();a11y(FK);lkDraw();flashEl();
+ pomoDraw();fillTags();updU();a11y(FK);lkDraw();flashEl();
  {const mn=$('#main');if(mn&&LV!==S.view){LV=S.view;mn.classList.remove('vin');void mn.offsetWidth;mn.classList.add('vin')}}
  if(sameView&&prevScroll>0&&Math.abs(window.scrollY-prevScroll)>4)window.scrollTo({top:prevScroll,behavior:'instant'});
  const newTx=$('[data-tx-detail]')?.dataset.txDetail;
