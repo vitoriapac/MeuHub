@@ -314,3 +314,7 @@ A seleção fica no menu da tarefa e no painel de distribuição. A ferramenta f
 ### 27/11/2026 — Dependências de tarefas
 
 Os bloqueadores ficam nas opções da tarefa, com o estado ao lado de cada vínculo. Hoje reúne as dependências prontas para retomada e as que precisam de correção. A retomada é explícita. A lista mantém as tarefas bloqueadas acessíveis e usa os mesmos itens, botões e filtros das demais tarefas.
+
+### 28/11/2026 — Calendário de hábitos
+
+Registros vêm primeiro, com navegação de sete em sete dias. A grade mantém os sete dias visíveis no celular. Dias sem previsão, pausas e registros anteriores ao calendário vigente têm estados distintos. Frequência, pausas e histórico de alterações ficam em detalhes do próprio hábito. O cadastro fica após os registros. Hoje e Início mostram as marcações previstas para a data e o progresso de metas semanais em linhas separadas.

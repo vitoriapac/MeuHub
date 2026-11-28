@@ -2288,13 +2288,77 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
     }],
     ['hábito semanal acompanha frequência e preserva registros ao mudar meta', async () => {
       await fresh(); await login('A');
-      const r=await ev(`(()=>{const week=add(today,-((today.getDay()+6)%7));S.habits=[{id:'h',n:'Caminhar',log:{[ds(week)]:1}}];S.view='habitos';render();let f=document.querySelector('[data-hfreq=h]');if(!f)return null;f.value='3';f.dispatchEvent(new Event('change',{bubbles:true}));const text=document.querySelector('#main').innerText;f=document.querySelector('[data-hfreq=h]');f.value='2';f.dispatchEvent(new Event('change',{bubbles:true}));return {text,habit:S.habits[0],date:ds(week)}})()`);
-      assert.ok(r);assert.match(r.text,/1 de 3/);assert.strictEqual(r.habit.perWeek,2);assert.ok(r.habit.log[r.date]);
+      const r=await ev(`(()=>{const previous=today,old=T;try{
+        today=new Date(2026,10,18,12);T='2026-11-18';const monday='2026-11-16';
+        S.habits=[{id:'h',n:'Caminhar',log:{[monday]:1}}];S.view='habitos';render();
+        const change=n=>{const f=$('[data-habit-rule=h]');if(!f)return false;f.closest('details').open=true;f.elements.frequency.value=n;f.requestSubmit();return true};
+        if(!change('3'))return null;
+        const text=$('#main').innerText;change('2');
+        const h=S.habits[0],c=habitCalendar(h);
+        return {text,mode:c.rule(T).mode,target:c.rule(T).target,oldMode:c.rule(monday).mode,oldLog:h.log[monday]};
+      }finally{today=previous;T=old}})()`);
+      assert.ok(r);assert.match(r.text,/0 de 3 nesta semana/);assert.strictEqual(r.target,2);
+      assert.strictEqual(r.mode,'weekly');assert.strictEqual(r.oldMode,'daily');assert.strictEqual(r.oldLog,1);
+    }],
+    ['hábitos em dias específicos e pausas aparecem nas superfícies do mesmo dia', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const previous=today,old=T;try{
+        today=new Date(2026,10,18,12);T='2026-11-18';
+        S.habits=[{id:'planned',n:'Caminhada',log:{}},{id:'off',n:'Violão',log:{}},{id:'pause',n:'Leitura',log:{}}];
+        S.view='habitos';render();
+        const rule=$('[data-habit-rule=planned]');if(!rule)return null;
+        const change=(id,dow)=>{const f=$('[data-habit-rule='+id+']');f.closest('details').open=true;f.elements.frequency.value='specific';f.elements.frequency.dispatchEvent(new Event('change',{bubbles:true}));[...f.querySelectorAll('[name=weekday]')].find(x=>x.value===String(dow)).checked=true;f.requestSubmit()};
+        change('planned',3);change('off',5);
+        const pf=$('[data-habit-pause=pause]');pf.closest('details').open=true;
+        pf.elements.start.value=T;pf.elements.end.value='2026-11-20';pf.requestSubmit();
+        S.rem={on:true,hh:'00:00',hab:true,tk:false,fat:false};
+        const gridIds=()=>[...document.querySelectorAll('[data-a=htog][data-d="'+T+'"]:not(:disabled)')].map(x=>x.dataset.id);
+        const grid=gridIds(),gridText=$('#main').textContent,order=$('#habit-records').compareDocumentPosition($('#fhb'));
+        S.view='dash';render();const dash=gridIds(),hero=$('.hero2').innerText;
+        S.view='hoje';render();const day=gridIds(),digest=dailyDigestText(attention());
+        S.view='rotina';rtOpen('n');rtStep('n',1);render();const routine=gridIds();
+        return {grid,dash,day,routine,gridText,order,hero,digest};
+      }finally{today=previous;T=old}})()`);
+      assert.ok(r);for(const ids of [r.grid,r.dash,r.day,r.routine])assert.deepStrictEqual(ids,['planned']);
+      assert.ok(r.order&4);assert.match(r.gridText,/Leitura em 18\/11\/2026, em pausa/);assert.match(r.hero,/0\s*\/\s*1/);
+      assert.match(r.digest,/1 hábito de hoje pendente/);assert.doesNotMatch(r.digest,/Violão|Leitura/);
     }],
     ['hábito semanal concluído não aparece como pendência diária', async () => {
       await fresh(); await login('A');
       const r=await ev(`(()=>{const d=ds(add(today,-((today.getDay()+6)%7)));S.habits=[{id:'h',n:'Caminhar',perWeek:1,log:{[d]:1}}];S.rem={on:true,hh:'00:00',hab:true,tk:false,fat:false};return {text:habitInfo(S.habits[0]),alerts:attention().filter(x=>x.k==='hb').length}})()`);
       assert.match(r.text,/1 de 1 nesta semana/);assert.strictEqual(r.alerts,0);
+    }],
+    ['hábitos preservam rascunho, marcação e datas da pausa na grade móvel e no backup', async () => {
+      await fresh();await login('A');
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:780,deviceScaleFactor:1,mobile:true});
+      try{
+        const r=await ev(`(()=>{const previous=today,old=T;try{
+          today=new Date(2026,10,18,12);T='2026-11-18';
+          S.habits=[{id:'h',n:'Ler e fazer anotações sobre o que aprendi',log:{'2026-11-11':1,[T]:1}}];
+          S.view='habitos';render();
+          let f=$('#fhb');if(!f.elements.frequency)return null;
+          f.elements.n.value='Rascunho em andamento';f.elements.frequency.value='specific';f.elements.frequency.dispatchEvent(new Event('change',{bubbles:true}));
+          f.querySelector('[name=weekday]').checked=true;
+          $('[data-a=habit-week][data-id=older]').click();
+          const earlier=$('[data-a=htog][data-d="2026-11-11"]')?.checked;
+          $('[data-a=habit-week][data-id=today]').click();
+          f=$('#fhb');const draft=f.elements.n.value==='Rascunho em andamento'&&f.elements.frequency.value==='specific'&&f.querySelector('[name=weekday]').checked;
+          let p=$('[data-habit-pause=h]');p.closest('details').open=true;
+          p.elements.end.value='2026-11-17';p.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+          const invalid=!S.habits[0].habitChanges&&/intervalo/.test($('#toast').textContent);
+          p.elements.end.value='2026-11-25';p.requestSubmit();
+          const marker=$('[data-a=htog][data-d="2026-11-18"]'),preserved=marker.checked&&marker.disabled;
+          today=new Date(2026,10,20,12);T='2026-11-20';render();
+          $('[data-a=habit-resume][data-id=h]').click();
+          const history=$('#habit-history-h');history.open=true;
+          const data=JSON.parse(JSON.stringify(pick())),resumed=data.habits[0],validate=validBackup(data);
+          const invalidData=structuredClone(data);invalidData.habits[0].habitChanges.find(x=>x.kind==='pause').end='2026-11-31';
+          const invalidBackup=!validBackup(invalidData),grid=$('.habit-days');
+          return {draft,earlier,invalid,preserved,history:history.innerText,validate,invalidBackup,logs:resumed.log,fit:grid.scrollWidth<=grid.clientWidth&&document.documentElement.scrollWidth<=innerWidth};
+        }finally{today=previous;T=old}})()`);
+        assert.ok(r);for(const k of ['draft','earlier','invalid','preserved','validate','invalidBackup','fit'])assert.ok(r[k],k);
+        assert.match(r.history,/18\/11\/2026 a 19\/11\/2026/);assert.strictEqual(r.logs['2026-11-18'],1);
+      }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
     ['frequência semanal e marcações sobrevivem à mesclagem e ao backup', async () => {
       await fresh(); await login('A');

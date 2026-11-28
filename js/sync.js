@@ -95,6 +95,25 @@ function applyProjectCompletion(project,completion){
  if(Object.hasOwn(completion,'completedOn'))project.completedOn=completion.completedOn;
  else delete project.completedOn;
 }
+function mergeHabitChanges(base,local,remote){
+ const indexed=items=>new Map((items||[]).map(c=>[c.id,c]));
+ const B=indexed(base),L=indexed(local),R=indexed(remote),merged=new Map();
+ for(const id of new Set([...L.keys(),...R.keys()])){
+  const b=B.get(id),l=L.get(id),r=R.get(id);
+  if(l&&r){
+   // O ID identifica um evento imutável. Em cópias divergentes do mesmo ID, preserve a base conhecida.
+   merged.set(id,b||(JSON.stringify(l)<=JSON.stringify(r)?l:r));
+  }else if(!b)merged.set(id,l||r);
+ }
+ for(const [id,event] of merged){
+  if(event.kind!=='resume')continue;
+  // Um desfazer concorrente no outro aparelho não elimina o intervalo que acabou de ser retomado.
+  const pause=merged.get(event.pauseId)||B.get(event.pauseId);
+  if(pause?.kind==='pause'&&event.from<=pause.end)merged.set(pause.id,pause);
+  else merged.delete(id);
+ }
+ return [...merged.values()].sort(habitOrder);
+}
 function merge3(b,l,r,conflicts,path=[]){
  if(jeq(l,r))return l;if(jeq(b,l))return r;if(jeq(b,r))return l;
  if(Array.isArray(l)&&Array.isArray(r)){
@@ -110,6 +129,11 @@ function merge3(b,l,r,conflicts,path=[]){
   new Set([...Object.keys(l),...Object.keys(r)]).forEach(k=>{
    if(differentStatus&&(k==='status'||k==='completedOn'))return;
    const bi=b&&typeof b==='object'?b[k]:undefined,li=l[k],ri=r[k];
+   if(record&&path[0]==='habits'&&k==='habitChanges'){
+    const changes=mergeHabitChanges(bi,li,ri);
+    if(changes.length)o[k]=changes;
+    return;
+   }
    if(task&&k==='blockedBy'){o[k]=mergeTaskDependencies(bi,li,ri);return}
    if(task&&k==='completionRevision'){
     const value=mergeTaskCompletionRevision(bi,li,ri);

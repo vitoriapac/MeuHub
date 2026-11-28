@@ -104,12 +104,79 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args) })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
     ctx
   );
 }
 
 const app = createAppSandbox();
+
+test('hábitos preservam a regra anterior e pulam os dias fora da frequência e da pausa', () => {
+  const { habitCalendar, habitSetRule, habitPlanPause, habitStopPause, habitDayStreak } = app;
+  const h = { log: { '2026-10-28': 1, '2026-10-29': 1, '2026-10-30': 1, '2026-10-31': 1, '2026-11-04': 1 } };
+  habitSetRule(h, { mode: 'specific', days: [1, 3, 5] }, '2026-10-30');
+  const pause = habitPlanPause(h, '2026-11-02', '2026-11-06', '2026-11-01');
+  habitStopPause(h, pause.id, '2026-11-04');
+  const calendar = habitCalendar(h);
+  assert.equal(calendar.status('2026-10-29'), 'daily');
+  assert.equal(calendar.status('2026-10-30'), 'daily');
+  assert.equal(calendar.status('2026-10-31'), 'off');
+  assert.equal(calendar.status('2026-11-01'), 'off');
+  assert.equal(calendar.status('2026-11-02'), 'paused');
+  assert.equal(calendar.status('2026-11-03'), 'paused');
+  assert.equal(calendar.status('2026-11-04'), 'daily');
+  assert.equal(h.log['2026-10-31'], 1);
+  assert.equal(habitDayStreak(h, '2026-11-06'), 4, 'o dia previsto em aberto ainda não quebra a sequência');
+  assert.equal(habitDayStreak(h, '2026-11-07'), 0, 'a falta de sexta quebra a sequência no sábado');
+});
+
+test('hábitos semanais atravessam a virada do mês e uma semana toda pausada', () => {
+  const { habitCalendar, habitSetRule, habitPlanPause, habitWeekProgress, habitWeekStreak } = app;
+  const h = { perWeek: 4, log: { '2026-10-26': 1, '2026-10-27': 1, '2026-10-31': 1, '2026-11-05': 1, '2026-11-09': 1 } };
+  habitSetRule(h, { mode: 'weekly', target: 2 }, '2026-10-28');
+  habitPlanPause(h, '2026-10-30', '2026-10-31', '2026-10-28');
+  habitPlanPause(h, '2026-11-02', '2026-11-08', '2026-10-28');
+  const calendar = habitCalendar(h);
+  const partial = habitWeekProgress(h, '2026-11-01', calendar);
+  assert.equal(partial.required, 2, 'arredonda (4 × 2 dias + 2 × 3 dias) ÷ 7 para cima');
+  assert.equal(partial.done, 2, 'marcação no sábado pausado não cumpre a meta');
+  assert.equal(habitWeekProgress(h, '2026-11-08', calendar).required, 0);
+  assert.equal(habitWeekProgress(h, '2026-11-09', calendar).required, 2);
+  assert.equal(habitWeekStreak(h, '2026-11-09', calendar), 1);
+  assert.equal(h.log['2026-11-05'], 1);
+});
+
+test('mesclagem de hábitos converge nas duas ordens e guarda versões, pausas e logs', () => {
+  const { habitCalendar, habitSetRule, habitPlanPause, habitStopPause, habitChangesValid, merge3 } = app;
+  const day = '2026-11-04';
+  const base = { habits: [{ id: 'h', log: { '2026-11-01': 1 } }] };
+  const p = habitPlanPause(base.habits[0], '2026-11-02', '2026-11-09', '2026-11-01');
+  const left = structuredClone(base), right = structuredClone(base);
+  const [l] = left.habits, [r] = right.habits;
+  habitSetRule(l, { mode: 'specific', days: [1, 3, 5] }, day);
+  habitSetRule(r, { mode: 'weekly', target: 3 }, day);
+  habitStopPause(l, p.id, day);
+  habitStopPause(r, p.id, '2026-11-05');
+  const future = habitPlanPause(r, '2026-11-16', '2026-11-17', day);
+  habitStopPause(r, future.id, '2026-11-06');
+  l.log[day] = 1;
+  r.log['2026-11-03'] = 1;
+  const [merged] = merge3(base, left, right, []).habits;
+  const [reversed] = merge3(base, right, left, []).habits;
+  const [backup] = merge3({}, right, left, []).habits;
+  const rules = merged.habitChanges.filter(x => x.kind === 'rule').sort((a, b) => a.id < b.id ? -1 : 1);
+  assert.equal(rules.length, 2);
+  assert.equal(habitCalendar(merged).rule(day).id, rules.at(-1).id);
+  assert.equal(habitCalendar(reversed).rule(day).id, rules.at(-1).id);
+  assert.equal(habitCalendar(backup).rule(day).id, rules.at(-1).id);
+  assert.equal(habitCalendar(merged).status('2026-11-03'), 'paused');
+  assert.notEqual(habitCalendar(merged).status(day), 'paused');
+  assert.notEqual(habitCalendar(merged).status('2026-11-16'), 'paused');
+  assert.deepEqual(JSON.parse(JSON.stringify(merged.log)), { '2026-11-01': 1, '2026-11-03': 1, [day]: 1 });
+  assert.ok(habitChangesValid(merged.habitChanges));
+  assert.equal(habitChangesValid([...merged.habitChanges, { ...p, id: 'invalid', end: '2026-02-29' }]), false);
+  assert.equal(habitChangesValid([...merged.habitChanges, { ...rules[0], id: 'invalid', mode: 'specific', days: [1, 1] }]), false);
+});
 
 test('core: esc, ds, fmt e normTags básicos', () => {
   assert.equal(app.esc('<script>"a"&\'b\'</script>'), '&lt;script&gt;&quot;a&quot;&amp;&#39;b&#39;&lt;/script&gt;');

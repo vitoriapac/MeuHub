@@ -348,11 +348,16 @@ function renderKeepDraft(opts,submittedForm){
   .filter(f=>f.id!=='ftk'&&f!==submittedForm)
   .map(f=>{
    const values=readDraft(f);
+   if(f.querySelector('[data-habit-weekdays]')){
+    const days=[...f.querySelectorAll('[name=weekday]')];
+    const weekdays=days.some(x=>x.checked!==x.defaultChecked)?days.filter(x=>x.checked).map(x=>x.value):null;
+    return {key:key(f),values,weekdays};
+   }
    if(f.id!=='ftk-edit')return {key:key(f),values};
    const changed=[...f.querySelectorAll('[name=blockedBy]')].some(x=>x.checked!==x.defaultChecked);
    return {key:key(f),values,blockedBy:changed?new FormData(f).getAll('blockedBy'):null,before:f.dataset.taskDependencyBefore};
   })
-  .filter(x=>x.key&&(x.values.length||x.blockedBy)):[];
+  .filter(x=>x.key&&(x.values.length||x.blockedBy||x.weekdays)):[];
  render(opts);
  forms.forEach(d=>{
   const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);
@@ -365,6 +370,8 @@ function renderKeepDraft(opts,submittedForm){
    if(x.type==='date')dtSet(x,value);else x.value=value;
    if(dateText!==undefined&&x._dtText){x._dtText.value=dateText;x._dtText.dispatchEvent(new Event('input'))}
   }
+  if(d.weekdays)f.querySelectorAll('[name=weekday]').forEach(x=>{x.checked=d.weekdays.includes(x.value)});
+  if(f.querySelector('[data-habit-weekdays]'))habitUpdateWeekdays(f);
   if(f.dataset.projectEdit)updateProjectDateFields(f);
  });
 }
@@ -1088,6 +1095,17 @@ const CLICK_ACTIONS={
  dnav:(id,b)=>{S.ddo=Math.min(0,b.dataset.n==='0'?0:S.ddo+ +b.dataset.n)},
  dgo:(id)=>{S.ddo=Math.round((new Date(id+'T00:00')-new Date(T+'T00:00'))/864e5)},
  delhb:(id)=>{S.habits=S.habits.filter(x=>x.id!==id)},
+ 'habit-week':(id)=>{PG.habitWeek=id==='today'?0:Math.max(0,pgN('habitWeek',0)+(id==='older'?1:-1))},
+ 'habit-resume':(id,b)=>{
+  const h=S.habits.find(x=>x.id===id),pause=h&&habitCalendar(h).pauses.find(p=>p.id===b.dataset.d);
+  const updated=h&&{...h};
+  if(!pause||!habitStopPause(updated,pause.id)){toast('A pausa mudou. Confira o intervalo atual.');return 'stop'}
+  if(!saveHabit(updated,h))return 'stop';
+  toast(pause.start>T?'Pausa futura cancelada.':habitCalendar(updated).status(T)==='paused'?'Pausa encerrada. Outra pausa continua ativa.':'Hábito retomado a partir de hoje.');
+  renderKeepDraft({save:false});
+  document.getElementById('habit-details-'+id)?.querySelector('summary')?.focus({preventScroll:true});
+  return 'stop';
+ },
  rdr:(id,b)=>{const r=S.reads.find(x=>x.id===id);if(r)r.r=r.r===+b.dataset.n?0:+b.dataset.n},
  'rd-tab':(id)=>{if(['collection','shelf'].includes(id)){RD.tab=id;RD.lookup=null}},
  'rd-shelf-kind':(id)=>{if(['all','books','movies','series'].includes(id)){RD.shelfKind=id;RD.selected=''}},
@@ -1164,6 +1182,8 @@ document.addEventListener('click',e=>{
  if(a==='project-archive'&&b.closest('[data-review-project]'))$('[data-review-guide] > summary')?.focus({preventScroll:true});
  if(a==='addnote'||a==='tpl')focusNoteEditor();
  if(cancelledTask)taskEditTrigger(cancelledTask)?.focus({preventScroll:true});
+ if(a==='habit-week')$('#habit-period-date')?.focus({preventScroll:true});
+ if(a==='delhb')($('#habit-records [data-a=habit-week]')||$('#fhb [name=n]'))?.focus({preventScroll:true});
  if(a==='focus-enter'||a==='focus-exit'||a==='focus-done'){
   $('#focus-title, #today-title')?.focus();
  }
@@ -1194,7 +1214,9 @@ function validBackup(d){
  if(d.notes&&d.notes.some(n=>{if(!optional(n,'updatedAt',x=>Number.isFinite(x)&&!Number.isNaN(new Date(x).getTime()))||!optional(n,'archived',x=>typeof x==='boolean')||!optional(n,'revisit',x=>typeof x==='boolean')||!optional(n,'reviewDate',x=>x===''||date(x))||!optional(n,'t',x=>typeof x==='string')||!optional(n,'b',x=>typeof x==='string')||!optional(n,'g',x=>typeof x==='string')||!optional(n,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0))return true;return n.kind==='shopping'&&(!list(n.items)||n.items.some(x=>typeof x.id!=='string'||typeof x.t!=='string'||!optional(x,'q',v=>typeof v==='string')||typeof x.done!=='boolean'||!optional(x,'qty',v=>v===null||(typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=10000000))||!optional(x,'unit',v=>typeof v==='string')||!['estimatedCents','actualCents'].every(k=>optional(x,k,v=>v===null||(Number.isSafeInteger(v)&&v>=0&&v<=1000000000))))) }))return false;
  if(d.notes&&d.notes.some(n=>!optional(n,'retrospectiveMonth',month=>n.kind!=='shopping'&&monthlyReviewMonthValid(month))))return false;
  if(d.inbox&&d.inbox.some(x=>typeof x.id!=='string'||typeof x.t!=='string'))return false;
- if(d.habits&&d.habits.some(x=>!obj(x.log)||!optional(x,'perWeek',v=>Number.isInteger(v)&&v>=1&&v<=7)))return false;
+ const validHabit=x=>obj(x)&&obj(x.log)&&optional(x,'perWeek',habitTarget)&&optional(x,'habitChanges',habitChangesValid);
+ if(d.habits&&d.habits.some(x=>!validHabit(x)))return false;
+ if(d.trash&&d.trash.some(x=>x.ty==='hb'&&!validHabit(x.it)))return false;
  if(d.history&&d.history.some(x=>!str(x.id)||!x.id||!Object.hasOwn(AUDIT_LABELS,x.type)||!Number.isFinite(x.at)||Math.abs(x.at)>8640000000000000))return false;
  if(d.projects&&d.projects.some(p=>!str(p.id)||!str(p.t)||!['active','done'].includes(p.status)||!optional(p,'archived',v=>typeof v==='boolean')||!optional(p,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)||!optional(p,'nextTask',str)||!['start','end','reviewDate'].every(k=>projectDate(p[k]))||!optional(p,'completedOn',v=>v===''||(p.status==='done'&&date(v)))||!list(p.refs)||p.refs.some(r=>!str(r.id)||!/^(tk|mt|nt|tx):[^:]+$/.test(r.id))))return false;
  if(d.metas&&d.metas.some(x=>!Array.isArray(x.kr)||!optional(x,'archived',v=>typeof v==='boolean')||!optional(x,'reviewDate',v=>v===''||date(v))||!optional(x,'pausedTaskIds',v=>Array.isArray(v)&&v.every(str))))return false;
@@ -1524,10 +1546,6 @@ const SUBMIT_BY_ID={
   S.reads.unshift(item);toast('Adicionado à lista');
   if(item.cover||item.coverUrl)coverPalette(item.id,item.cover,item.coverUrl);
  },
- fhb:(f,v)=>{
-  const n=+v.perWeek||0;if(!Number.isInteger(n)||n<0||n>7){toast('Escolha uma frequência válida');return 'stop'}
-  S.habits.push({id:uid(),n:v.n.trim(),log:{},...(n?{perWeek:n}:{})});
- },
  fqa:submitQa,
  fev:(f,v)=>{
   const e=cur('ev','events'),o={t:v.t.trim(),d:v.d,h:v.h,e:v.h2&&v.h2>v.h?v.h2:'',r:v.r||'',rm:v.rm||'',tg:normTags(v.tg),c:v.c};let i2;
@@ -1542,6 +1560,36 @@ const SUBMIT_BY_ID={
   ED=null;
  }
 };
+function saveHabit(h,original){
+ const previous=S.habits;
+ S.habits=original?previous.map(x=>x===original?h:x):[...previous,h];
+ if(save())return true;
+ S.habits=previous;
+ return false;
+}
+function submitHabitForm(f,v){
+ const creation=f.id==='fhb',id=f.dataset.habitRule||f.dataset.habitPause;
+ const original=creation?null:S.habits.find(x=>x.id===id);
+ const h=creation?{id:uid(),n:(v.n||'').trim(),log:{}}:original&&{...original};
+ if(!h){toast('Este hábito não está mais disponível.');return}
+ let message;
+ if(f.dataset.habitPause){
+  if(!habitPlanPause(h,v.start,v.end)){toast('Informe um intervalo a partir de hoje, sem sobrepor outra pausa.');return}
+  message='Pausa programada.';
+ }else{
+  if(creation&&!h.n){toast('Informe o nome do hábito.');return}
+  const rule=v.frequency==='daily'?{mode:'daily'}:v.frequency==='specific'?
+   {mode:'specific',days:new FormData(f).getAll('weekday').map(Number)}:{mode:'weekly',target:Number(v.frequency)};
+  if(!habitSetRule(h,rule,T,creation)){
+   toast(v.frequency==='specific'?'Escolha pelo menos um dia válido da semana.':'Escolha uma frequência válida.');
+   return;
+  }
+  message=creation?'Hábito adicionado.':'Frequência salva a partir de hoje.';
+ }
+ if(!saveHabit(h,original))return;
+ toast(message);
+ renderKeepDraft({save:false},f);
+}
 const SUBMIT_BY_DATA=[
  ['closeReverse',f=>closeMonthReverse(f.dataset.closeReverse)],
  ['partAdjust',(f,v)=>{
@@ -1644,6 +1692,7 @@ document.addEventListener('submit',e=>{
  const f=e.target;if(f.dataset.noteEdit){submitNoteEditor(f);return}
  const early=SUBMIT_EARLY[f.id];if(early){early(f);return}
  const v=Object.fromEntries(new FormData(f));
+ if(f.id==='fhb'||f.dataset.habitRule||f.dataset.habitPause){submitHabitForm(f,v);return}
  if(f.id==='project-create'||f.dataset.projectEdit||f.dataset.projectReview){
   const submit=f.dataset.projectReview?submitProjectReview:submitProjectForm;
   if(submit(f,v)==='stop')return;
