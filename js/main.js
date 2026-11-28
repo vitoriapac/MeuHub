@@ -19,6 +19,144 @@ function writeLocalDraft(key,draft){
   localDraftFallback.delete(key);return true;
  }catch(e){localDraftFallback.set(key,draft);return false}
 }
+
+const FAVORITE_QUERY_FIELDS={
+ tarefas:{status:['all','open','waiting','blocked','done'],project:null},
+ lanc:{account:null,kind:['','out','in','tr'],category:null,tag:null,reconcile:['','pending','checked'],search:null},
+ notas:{search:null,type:['','note','shopping'],status:['active','revisit','archived'],folder:null,tag:null}
+};
+const FAVORITE_QUERY_NAME_LIMIT=120;
+function validFavoriteFilters(domain,filters){
+ const fields=Object.entries(FAVORITE_QUERY_FIELDS[domain]);
+ return filters&&typeof filters==='object'&&!Array.isArray(filters)&&Object.keys(filters).length===fields.length&&
+  fields.every(([name,allowed])=>Object.hasOwn(filters,name)&&typeof filters[name]==='string'&&(!allowed||allowed.includes(filters[name])));
+}
+function readFavoriteQueries(domain){
+ const key=localDraftKey('favorite-queries',domain);
+ let raw,items;
+ try{raw=localStorage.getItem(key)}catch(e){return {key,items:[],error:'access'}}
+ try{items=raw===null?[]:JSON.parse(raw)}catch(e){items=null}
+ const valid=x=>x&&typeof x.id==='string'&&/^[a-z0-9-]{1,80}$/.test(x.id)&&typeof x.name==='string'&&x.name.trim()&&
+  x.name.length<=FAVORITE_QUERY_NAME_LIMIT&&Object.keys(x).length===3&&validFavoriteFilters(domain,x.filters);
+ if(!Array.isArray(items)||!items.every(valid)||new Set(items.map(x=>x.id)).size!==items.length){
+  return {key,items:[],error:'corrupt'};
+ }
+ return {key,items,error:''};
+}
+function storeFavoriteQueries(key,items){
+ try{
+  if(items.length)localStorage.setItem(key,JSON.stringify(items));else localStorage.removeItem(key);
+  return true;
+ }catch(e){return false}
+}
+function favoriteQueryNotice(error){
+ if(error==='access')return 'O navegador bloqueou a leitura das favoritas. Libere o acesso ao armazenamento e tente novamente.';
+ if(error==='corrupt')return 'Os dados locais das favoritas estão ilegíveis. Você pode descartá-los neste bloco.';
+ return '';
+}
+function favoriteQueryRows({items,error},domain){
+ if(error==='corrupt')return `<details id="favorite-reset-${domain}"><summary class="pill">Descartar dados ilegíveis</summary><p>Isso apaga as favoritas ilegíveis deste bloco.</p><button type="button" class="pill" data-a="favorite-query-reset">Confirmar descarte</button></details>`;
+ if(error)return '<button type="button" class="pill" data-a="favorite-query-retry">Tentar novamente</button>';
+ return items.length?`<ul class="favorite-query-list" role="list">${items.map(({id,name})=>{
+  const key=`favorite-${domain}-${id}`;
+  return `<li class="item favorite-query-item"><strong id="${key}-name" data-priv-text>${esc(name)}</strong>
+  <button type="button" class="pill" data-a="favorite-query-apply" data-id="${id}" aria-describedby="${key}-name">Aplicar</button>
+  <details id="${key}-edit"><summary class="pill" aria-describedby="${key}-name">Editar</summary>
+  <form id="${key}-form" data-favorite-query-form="${id}" class="favorite-query-rename"><label class="lb">Novo nome<input class="in" name="name" data-query-private required maxlength="${FAVORITE_QUERY_NAME_LIMIT}" autocomplete="off" value="${esc(name)}"></label><button type="submit" class="pill">Renomear</button></form>
+  <button type="button" class="pill" data-a="favorite-query-delete" data-id="${id}" aria-describedby="${key}-name">Excluir favorita</button></details></li>`;
+ }).join('')}</ul>`:'<p>Nenhuma consulta favorita.</p>';
+}
+function favoriteQueries(domain){
+ const state=readFavoriteQueries(domain);
+ return `<section class="favorite-queries" data-favorite-queries="${domain}" aria-labelledby="favorite-title-${domain}">
+ <h3 id="favorite-title-${domain}">Consultas favoritas</h3>
+ <p>Salvas neste navegador, no perfil atual. Reaplique os filtros aos dados atuais do período em exibição.</p>
+ <div data-favorite-query-rows>${favoriteQueryRows(state,domain)}</div>
+ <form id="favorite-create-${domain}" data-favorite-query-form class="favorite-query-create"><label class="lb">Nome da consulta<input class="in" name="name" data-query-private required maxlength="${FAVORITE_QUERY_NAME_LIMIT}" autocomplete="off"></label><button type="submit" class="pill">Salvar filtros atuais</button></form>
+ <p data-favorite-query-status role="status" aria-atomic="true">${favoriteQueryNotice(state.error)}</p></section>`;
+}
+function refreshFavoriteQueries(panel,domain,message='',submittedForm){
+ const state=readFavoriteQueries(domain),rows=panel.querySelector('[data-favorite-query-rows]');
+ const open=[...rows.querySelectorAll('details[open]')];
+ const drafts=[...rows.querySelectorAll('form')].filter(form=>form!==submittedForm&&form.elements.name.value!==form.elements.name.defaultValue);
+ rows.innerHTML=favoriteQueryRows(state,domain);
+ for(const {id} of open){const details=document.getElementById(id);if(rows.contains(details))details.open=true}
+ for(const {id,elements} of drafts){const form=document.getElementById(id);if(rows.contains(form))form.elements.name.value=elements.name.value}
+ panel.querySelector('[data-favorite-query-status]').textContent=[message,favoriteQueryNotice(state.error)].filter(Boolean).join(' ');
+}
+function currentFavoriteFilters(domain){
+ if(domain==='tarefas')return {status:S.filter||'all',project:S.pf||''};
+ if(domain==='notas')return {search:NQ,type:NTYPE,status:NSTATUS,folder:S.nf||'',tag:S.ng||''};
+ return {account:S.fac||'',kind:S.fkd||'',category:S.fcat||'',tag:FTAG,reconcile:FRECON,search:FQ};
+}
+function favoriteFilterProblem(domain,{project,folder,account,category,tag}){
+ if(domain==='tarefas'&&project&&!S.tasks.some(t=>t.pj===project))return 'O projeto salvo não está mais disponível nas tarefas.';
+ if(domain==='notas'){
+  if(folder&&!S.notes.some(n=>n.f===folder))return 'A pasta salva não está mais disponível nas notas.';
+  if(tag&&!S.notes.some(n=>tags(n).includes(tag)))return 'A etiqueta salva não está mais disponível nas notas.';
+ }
+ if(domain==='lanc'){
+  if(account&&!S.fin.acc.some(a=>a.id===account))return 'A conta ou o cartão salvo não está mais disponível.';
+  if(category&&!FC.includes(category))return 'A categoria salva não está mais disponível.';
+  if(tag&&!S.fin.tx.some(t=>tagsU(t).includes(tag)))return 'A etiqueta salva não está mais disponível nos lançamentos.';
+ }
+ return '';
+}
+function applyFavoriteFilters(domain,f){
+ if(domain==='tarefas'){S.filter=f.status;S.pf=f.project;PG.tk=60;return}
+ if(domain==='notas'){NQ=f.search;NTYPE=f.type;NSTATUS=f.status;S.nf=f.folder;S.ng=f.tag;PG.nt=30;return}
+ S.fac=f.account;S.fkd=f.kind;S.fcat=f.category;FTAG=f.tag;FRECON=f.reconcile;FQ=f.search;
+ ANALYSIS_CUT='';TXBULKDEL=false;clearTimeout(TXBULKT);delete PG[FLK()];
+}
+function submitFavoriteQuery(form){
+ const panel=form.closest('[data-favorite-queries]'),domain=panel.dataset.favoriteQueries;
+ const state=readFavoriteQueries(domain),id=form.dataset.favoriteQueryForm,name=form.elements.name.value.trim();
+ const status=panel.querySelector('[data-favorite-query-status]');
+ if(!name||name.length>FAVORITE_QUERY_NAME_LIMIT){status.textContent='Digite um nome de até 120 caracteres.';return}
+ if(state.error==='access'){status.textContent=favoriteQueryNotice(state.error);return}
+ if(state.error){refreshFavoriteQueries(panel,domain);return}
+ let items;
+ if(id){
+  if(!state.items.some(x=>x.id===id)){refreshFavoriteQueries(panel,domain,'Esta favorita foi removida.');panel.querySelector('[data-favorite-query-form=""] input').focus();return}
+  items=state.items.map(x=>x.id===id?{...x,name}:x);
+ }else{
+  const filters=currentFavoriteFilters(domain),problem=favoriteFilterProblem(domain,filters);
+  if(problem){status.textContent=problem+' Ajuste os filtros atuais antes de salvar.';return}
+  if(!validFavoriteFilters(domain,filters)){status.textContent='Ajuste os filtros atuais antes de salvar.';return}
+  items=[...state.items,{id:uid()+uid(),name,filters}];
+ }
+ if(!storeFavoriteQueries(state.key,items)){status.textContent='Não foi possível salvar neste navegador. Confira o espaço disponível e tente novamente.';return}
+ if(!id)form.reset();
+ refreshFavoriteQueries(panel,domain,id?'Favorita renomeada.':'Favorita salva.',form);
+ const focus=id&&document.getElementById(`favorite-${domain}-${id}-edit`)?.querySelector('summary');
+ (focus||panel.querySelector('[data-favorite-query-form=""] input')).focus({preventScroll:true});
+}
+function favoriteQueryClick(button,id,event,action){
+ event.preventDefault();
+ const panel=button.closest('[data-favorite-queries]'),domain=panel.dataset.favoriteQueries,state=readFavoriteQueries(domain);
+ const status=panel.querySelector('[data-favorite-query-status]');
+ if(state.error==='access'&&action!=='favorite-query-retry'){status.textContent=favoriteQueryNotice(state.error);return}
+ const item=state.items.find(x=>x.id===id);
+ let message='';
+ if(action==='favorite-query-apply'&&item){
+  const problem=favoriteFilterProblem(domain,item.filters);
+  if(problem){status.textContent=problem+' Os filtros atuais foram mantidos.';return}
+  applyFavoriteFilters(domain,item.filters);renderKeepDraft();
+  const updated=document.querySelector(`[data-favorite-queries="${domain}"] [data-favorite-query-status]`);
+  if(updated)updated.textContent=['Filtros da favorita aplicados.',updated.textContent].filter(Boolean).join(' ');
+  return;
+ }
+ if(action==='favorite-query-delete'&&item){
+  if(!storeFavoriteQueries(state.key,state.items.filter(x=>x.id!==id))){status.textContent='Não foi possível excluir a favorita neste navegador. Tente novamente.';return}
+  message='Favorita excluída.';
+ }else if(action==='favorite-query-reset'&&state.error==='corrupt')message=storeFavoriteQueries(state.key,[])?'Dados ilegíveis descartados.':'Não foi possível descartar os dados ilegíveis.';
+ else if(action==='favorite-query-retry'&&!state.error)message='Lista de favoritas atualizada.';
+ else if(id&&!state.error)message='Esta favorita foi removida.';
+ refreshFavoriteQueries(panel,domain,message);
+ const focus=panel.querySelector('[data-a="favorite-query-retry"], [id^="favorite-reset-"] > summary, [data-a="favorite-query-apply"]');
+ (focus||panel.querySelector('[data-favorite-query-form=""] input')).focus({preventScroll:true});
+}
+
 function showTaskDraft(form,draft,saved){
  form.querySelector('[data-task-draft]').hidden=!draft;
  const status=form.querySelector('[data-task-draft-status]');
@@ -353,11 +491,12 @@ function renderKeepDraft(opts,submittedForm){
     const weekdays=days.some(x=>x.checked!==x.defaultChecked)?days.filter(x=>x.checked).map(x=>x.value):null;
     return {key:key(f),values,weekdays};
    }
+   if(f.id==='ffin')return {key:key(f),values,financeOptions:{advanced:f.classList.contains('advo'),applySame:f.elements.applySame?.checked}};
    if(f.id!=='ftk-edit')return {key:key(f),values};
    const changed=[...f.querySelectorAll('[name=blockedBy]')].some(x=>x.checked!==x.defaultChecked);
    return {key:key(f),values,blockedBy:changed?new FormData(f).getAll('blockedBy'):null,before:f.dataset.taskDependencyBefore};
   })
-  .filter(x=>x.key&&(x.values.length||x.blockedBy||x.weekdays)):[];
+  .filter(x=>x.key&&(x.values.length||x.blockedBy||x.weekdays||x.financeOptions)):[];
  render(opts);
  forms.forEach(d=>{
   const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);
@@ -373,6 +512,11 @@ function renderKeepDraft(opts,submittedForm){
   if(d.weekdays)f.querySelectorAll('[name=weekday]').forEach(x=>{x.checked=d.weekdays.includes(x.value)});
   if(f.querySelector('[data-habit-weekdays]'))habitUpdateWeekdays(f);
   if(f.dataset.projectEdit)updateProjectDateFields(f);
+  if(d.financeOptions){
+   const {advanced,applySame}=d.financeOptions;
+   if(f.classList.contains('advo')!==advanced)f.querySelector('[data-a=adv]')?.click();
+   if(f.elements.applySame&&applySame!==undefined)f.elements.applySame.checked=applySame;
+  }
  });
 }
 function revealFinanceTab(tabs=$('#main .ftabs')){
@@ -638,6 +782,10 @@ function handleAttOpen(b,id,e){
  if(kind==='sal')document.querySelector('#cash-flow-panel')?.scrollIntoView({block:'start'});
 }
 const CLICK_EARLY={
+ 'favorite-query-apply':favoriteQueryClick,
+ 'favorite-query-delete':favoriteQueryClick,
+ 'favorite-query-retry':favoriteQueryClick,
+ 'favorite-query-reset':favoriteQueryClick,
  'sw-reload':()=>{if(SW_REG&&SW_REG.waiting){SW_RELOADING=true;SW_REG.waiting.postMessage({type:'SKIP_WAITING'})}else location.reload()},
  'att-dismiss':(b,id,e)=>{
   e.preventDefault();
@@ -1690,6 +1838,7 @@ const SUBMIT_BY_DATA=[
 document.addEventListener('submit',e=>{
  e.preventDefault();
  const f=e.target;if(f.dataset.noteEdit){submitNoteEditor(f);return}
+ if(f.hasAttribute('data-favorite-query-form')){submitFavoriteQuery(f);return}
  const early=SUBMIT_EARLY[f.id];if(early){early(f);return}
  const v=Object.fromEntries(new FormData(f));
  if(f.id==='fhb'||f.dataset.habitRule||f.dataset.habitPause){submitHabitForm(f,v);return}

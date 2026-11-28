@@ -318,3 +318,7 @@ Os bloqueadores ficam nas opções da tarefa, com o estado ao lado de cada vínc
 ### 28/11/2026 — Calendário de hábitos
 
 Registros vêm primeiro, com navegação de sete em sete dias. A grade mantém os sete dias visíveis no celular. Dias sem previsão, pausas e registros anteriores ao calendário vigente têm estados distintos. Frequência, pausas e histórico de alterações ficam em detalhes do próprio hábito. O cadastro fica após os registros. Hoje e Início mostram as marcações previstas para a data e o progresso de metas semanais em linhas separadas.
+
+### 28/11/2026 — Consultas favoritas
+
+Tarefas, Lançamentos e Notas mostram as favoritas ao final dos filtros. Aplicar fica na linha da consulta, com renomear e excluir em Editar. O bloco indica que os filtros ficam neste navegador, no perfil atual, e que a consulta usa o período em exibição. Avisos de armazenamento ou referências indisponíveis aparecem junto às favoritas.

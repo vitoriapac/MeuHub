@@ -866,6 +866,151 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       const r=await ev(`(()=>{noteReset();S.notes=[{id:'n',t:'Ideias',b:'Café da manhã',f:'',g:'',c:'p'},{id:'l',kind:'shopping',t:'Mercado',b:'',f:'',g:'',c:'g',items:[{id:'i',t:'Arroz',q:'2 kg',done:false}]}];S.view='notas';render();const item=document.querySelector('[data-shopping-form] [name=t]');item.value='Feijão';item.dispatchEvent(new Event('input',{bubbles:true}));let q=document.querySelector('#note-search');q.value='cafe';q.dispatchEvent(new Event('input',{bubbles:true}));const text=!!document.querySelector('[data-lid="nt:n"]'),hidden=!document.querySelector('[data-lid="nt:l"]');q=document.querySelector('#note-search');q.value='arroz';q.dispatchEvent(new Event('input',{bubbles:true}));const found=!!document.querySelector('[data-lid="nt:l"]'),draft=document.querySelector('[data-shopping-form] [name=t]').value;const type=document.querySelector('#note-type');type.value='note';type.dispatchEvent(new Event('change',{bubbles:true}));return {text,hidden,found,draft,none:!document.querySelector('[data-lid="nt:l"]')}})()`);
       assert.ok(r.text&&r.hidden&&r.found&&r.none);assert.strictEqual(r.draft,'Feijão');
     }],
+    ['consultas favoritas de tarefas mantêm semana, rascunho e perfil após recarga', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.view='tarefas';S.tasks=[{id:'a',t:'Tarefa original',pj:'Reforma',due:T},{id:'b',t:'Tarefa avulsa',due:T}];
+        S.tmode='week';S.wk=0;render();
+        $('#task-filters').open=true;
+        $('[data-a=filter][data-id=open]').click();$('[data-a=pf][data-id=Reforma]').click();
+        const draft=$('#ftk [name=t]');draft.value='Rascunho de tarefa';draft.dispatchEvent(new Event('input',{bubbles:true}));
+        const form=$('#favorite-create-tarefas'),panel=form.closest('section'),empty=panel.textContent.includes('Nenhuma consulta favorita');
+        const before=JSON.stringify(S),cloud=pickJSON();
+        form.elements.name.value='   ';form.requestSubmit();
+        const blank=panel.querySelector('[role=status]').textContent;
+        form.elements.name.value='Reforma pendente';form.requestSubmit();
+        const items=JSON.parse(localStorage.getItem(localDraftKey('favorite-queries','tarefas'))),unchanged=before===JSON.stringify(S)&&cloud===pickJSON();
+        S.wk=2;S.filter='done';S.pf='';render({save:false});
+        const apply=$('[data-a=favorite-query-apply]');apply.focus();apply.click();
+        const kept=[S.filter,S.pf,S.tmode,S.wk,$('#ftk [name=t]').value,document.activeElement.dataset.a];
+        S.tasks=S.tasks.filter(t=>t.id!=='a');S.filter='all';S.pf='';render({save:false});
+        $('[data-a=favorite-query-apply]').click();
+        return {items,empty,blank,unchanged,kept,blocked:[$('[data-favorite-query-status]').textContent,S.filter,S.pf]};
+      })()`);
+      assert.deepStrictEqual(r.items.map(({name,filters})=>({name,filters})),[{name:'Reforma pendente',filters:{status:'open',project:'Reforma'}}]);
+      assert.ok(r.empty&&r.unchanged);assert.match(r.blank,/Digite um nome/);
+      assert.deepStrictEqual(r.kept,['open','Reforma','week',2,'Rascunho de tarefa','favorite-query-apply']);
+      assert.match(r.blocked[0],/projeto salvo não está mais disponível/);assert.deepStrictEqual(r.blocked.slice(1),['all','']);
+      const localTitle=()=>ev(`(()=>{S.view='tarefas';render({save:false});return $('.favorite-query-item strong')?.textContent||''})()`);
+      const backup=await ev(`(()=>{let json;const original=siteSave;try{siteSave=(filename,data)=>{json=JSON.parse(data)};exportBk();return json}finally{siteSave=original}})()`);
+      assert.ok(backup?.data?.tasks);assert.ok(!JSON.stringify(backup).includes('Reforma pendente'));
+      await open();assert.strictEqual(await localTitle(),'Reforma pendente');
+      await ev('fbLogout()');await waitFor('!FB.on','sair da conta A');await login('B');assert.strictEqual(await localTitle(),'');
+      await ev('fbLogout()');await waitFor('!FB.on','sair da conta B');await login('A');assert.strictEqual(await localTitle(),'Reforma pendente');
+    }],
+    ['consultas favoritas no extrato reaplicam conta, tipo, categoria, etiqueta, conferência e busca sem corte oculto', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        const F=finInit(),current=ds(financeMonthDate(0)).slice(0,7),next=ds(financeMonthDate(1)).slice(0,7);
+        F.acc=[{id:'a',n:'Conta de casa',ty:'cc',ini:0},{id:'b',n:'Conta comum',ty:'cc',ini:0}];
+        const tx=(id,month,options={})=>({id,d:month+'-25',t:'Compra reservada '+id,k:'out',cat:'Moradia',ac:'a',tg:'casa',v:120,...options});
+        F.tx=[tx('original',current),tx('outro-mes',next,{tg:'outro'}),tx('conta',current,{ac:'b'}),tx('tipo',current,{k:'in'}),tx('categoria',current,{cat:'Saúde'}),tx('conferido',current,{checked:true}),tx('busca',current,{t:'Outra compra'}),tx('etiqueta',current,{tg:'outro'})];
+        S.view='financas';S.ftab='lanc';S.fvw='mes';S.fmo=0;render({save:false});$('#tx-filters').open=true;
+        function change(selector,value){const field=$(selector);field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}))}
+        change('[data-fac]','a');$('[data-a=fkd][data-id=out]').click();change('[data-fcat]','Moradia');change('[data-fin-tag]','casa');change('[data-reconcile-filter]','pending');
+        $('#fq').value='reservada';$('#fq').dispatchEvent(new Event('input',{bubbles:true}));
+        ANALYSIS_CUT=current+'-05';
+        const form=$('#favorite-create-lanc');form.elements.name.value='Moradia a conferir';form.requestSubmit();
+        const [saved]=JSON.parse(localStorage.getItem(localDraftKey('favorite-queries','lanc')));
+        S.fmo=1;S.fac='';S.fkd='';S.fcat='';FTAG='';FRECON='';FQ='';render({save:false});
+        $('#tx-new').open=true;$('#ffin [data-a=adv]').click();$('#ffin [name=t]').value='Compra em andamento';
+        $('[data-a=favorite-query-apply]').click();
+        const nextScope=[S.fmo,S.fvw,ANALYSIS_CUT,$('[data-fin-tag]').value,$('#ffin [name=t]').value,$('#ffin').classList.contains('advo'),document.querySelectorAll('[data-tx-row]').length];
+        S.fmo=0;ANALYSIS_CUT=current+'-05';render({save:false});$('[data-a=favorite-query-apply]').click();
+        const visible=[...document.querySelectorAll('[data-tx-row]')].map(row=>row.dataset.txRow);
+        $('[data-a=edtx][data-id=original]').click();$('#ffin [name=applySame]').checked=true;
+        $('[data-a=favorite-query-apply]').click();const editDraft=$('#ffin [name=applySame]').checked;
+        F.acc=F.acc.filter(a=>a.id!=='a');S.fac='b';S.fkd='in';FQ='outro';render({save:false});
+        $('[data-a=favorite-query-apply]').click();
+        const noAccount=[$('[data-favorite-query-status]').textContent,S.fac,S.fkd,FQ];
+        F.acc.unshift({id:'a',n:'Conta de casa',ty:'cc',ini:0});F.tx.forEach(t=>{if(t.tg==='casa')t.tg='mudou'});
+        $('[data-a=favorite-query-apply]').click();const noTag=$('[data-favorite-query-status]').textContent;
+        const key=localDraftKey('favorite-queries','lanc');localStorage.setItem(key,JSON.stringify([{...saved,filters:{...saved.filters,category:'Removida'}}]));
+        $('[data-a=favorite-query-apply]').click();const noCategory=$('[data-favorite-query-status]').textContent;
+        return {saved,nextScope,visible,editDraft,noAccount,noTag,noCategory};
+      })()`);
+      assert.deepStrictEqual(r.saved.filters,{account:'a',kind:'out',category:'Moradia',tag:'casa',reconcile:'pending',search:'reservada'});
+      assert.deepStrictEqual(r.nextScope,[1,'mes','','casa','Compra em andamento',true,0]);
+      assert.deepStrictEqual(r.visible,['original']);assert.ok(r.editDraft);assert.match(r.noAccount[0],/conta ou o cartão salvo não está mais disponível/);
+      assert.deepStrictEqual(r.noAccount.slice(1),['b','in','outro']);assert.match(r.noTag,/etiqueta salva não está mais disponível/);assert.match(r.noCategory,/categoria salva não está mais disponível/);
+    }],
+    ['consultas favoritas de notas reaplicam os filtros por teclado e mascaram nomes e busca a 320 px', async () => {
+      await fresh();await login('A');
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:844,mobile:true,deviceScaleFactor:1});
+      try{
+        const name='Arquivo da casa — '+('NomeComprido'.repeat(8));
+        const result=await ev(`(()=>{
+          document.documentElement.style.fontSize='200%';S.view='notas';noteReset();
+          S.notes=[{id:'a',t:'Arquivo de pesquisa',b:'Conteúdo original',c:'p',f:'Casa',g:'familia',archived:true},{id:'b',t:'Arquivo vizinho',b:'Outro texto',c:'g',f:'Casa',g:'trabalho',archived:true}];
+          render({save:false});$('[data-note-filters]').open=true;
+          function change(id,value){const field=$(id);field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}))}
+          change('#note-type','note');change('#note-status','archived');$('[data-a=nf][data-id=Casa]').click();$('[data-a=ng][data-id=familia]').click();
+          $('#note-search').value='pesquisa';$('#note-search').dispatchEvent(new Event('input',{bubbles:true}));
+          const form=$('#favorite-create-notas');form.elements.name.value=${JSON.stringify(name)};form.requestSubmit();
+          noteReset();PRIV=true;setPriv();render({save:false});
+          $('.favorite-query-item details').open=true;
+          const nameStyle=getComputedStyle($('.favorite-query-item strong')).filter,inputStyle=getComputedStyle($('.favorite-query-item input')).color;
+          $('.favorite-query-item details').open=false;$('[data-a=favorite-query-apply]').focus();
+          return {nameStyle,inputStyle,width:document.documentElement.scrollWidth,device:innerWidth};
+        })()`);
+        assert.notStrictEqual(result.nameStyle,'none');assert.strictEqual(result.inputStyle,'rgba(0, 0, 0, 0)');assert.ok(result.width<=result.device+1);
+        await b.send('Input.dispatchKeyEvent',{type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13,text:'\r',unmodifiedText:'\r'});
+        await b.send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+        const r=await ev(`(()=>{
+          const key=localDraftKey('favorite-queries','notas'),[saved]=JSON.parse(localStorage.getItem(key));
+          const applied=[NQ,NTYPE,NSTATUS,S.nf,S.ng,nList().map(n=>n.id),getComputedStyle($('#note-search')).color,document.activeElement.dataset.a];
+          S.notes=S.notes.map(n=>({...n,f:'Outro lugar'}));noteReset();render({save:false});$('[data-a=favorite-query-apply]').click();
+          const missing=[$('[data-favorite-query-status]').textContent,S.nf,S.ng];
+          document.documentElement.style.fontSize='';PRIV=false;setPriv();return {saved,applied,missing};
+        })()`);
+        assert.deepStrictEqual(r.saved,{id:r.saved.id,name,filters:{search:'pesquisa',type:'note',status:'archived',folder:'Casa',tag:'familia'}});
+        assert.deepStrictEqual(r.applied,['pesquisa','note','archived','Casa','familia',['a'],'rgba(0, 0, 0, 0)','favorite-query-apply']);
+        assert.match(r.missing[0],/pasta salva não está mais disponível/);assert.deepStrictEqual(r.missing.slice(1),['','']);
+      }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
+    ['consultas favoritas preservam dados e rascunhos quando leitura ou gravação falha', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.view='tarefas';render({save:false});$('#task-filters').open=true;
+        const create=$('#favorite-create-tarefas'),key=localDraftKey('favorite-queries','tarefas'),notesKey=localDraftKey('favorite-queries','notas');
+        const status=()=> $('[data-favorite-query-status]').textContent,names=()=>[...document.querySelectorAll('.favorite-query-item strong')].map(x=>x.textContent);
+        const get=Storage.prototype.getItem,set=Storage.prototype.setItem;
+        create.elements.name.value='Original';create.requestSubmit();
+        const [original]=JSON.parse(localStorage.getItem(key));
+        const other={...original,id:'other-tab',name:'De outra aba'};
+        const noteCopy=JSON.stringify([{id:'note',name:'Favorita de notas',filters:{search:'',type:'',status:'active',folder:'',tag:''}}]);
+        localStorage.setItem(notesKey,noteCopy);
+        localStorage.setItem(key,JSON.stringify([original,other]));
+        let quota,read;
+        try{
+          Storage.prototype.setItem=function(k,v){if(k===key)throw new DOMException('quota','QuotaExceededError');return set.call(this,k,v)};
+          const editor=$('.favorite-query-rename');editor.closest('details').open=true;
+          editor.elements.name.value='Nome editado';editor.requestSubmit();
+          quota=[status(),editor.elements.name.value,JSON.parse(localStorage.getItem(key)).map(x=>x.name)];
+          Storage.prototype.setItem=set;
+          localStorage.setItem(key,JSON.stringify([original,{...other,name:'Alterada na outra aba'}]));
+          editor.requestSubmit();
+          Storage.prototype.getItem=function(k){if(k===key)throw new DOMException('access','SecurityError');return get.call(this,k)};
+          create.elements.name.value='Nome por salvar';create.requestSubmit();
+          $('[data-a=favorite-query-delete]').click();
+          read=[status(),create.elements.name.value,JSON.parse(get.call(localStorage,key)).map(x=>x.name),names()];
+        }finally{Storage.prototype.getItem=get;Storage.prototype.setItem=set}
+        create.requestSubmit();const recovered=names();
+        $('[data-a=favorite-query-delete]').click();const deleted=names();
+        localStorage.setItem(key,'{');create.elements.name.value='Depois do descarte';create.requestSubmit();
+        const corrupt={notice:status(),raw:localStorage.getItem(key),draft:create.elements.name.value};
+        const reset=$('[data-a=favorite-query-reset]');reset.closest('details').open=true;
+        localStorage.setItem(key,JSON.stringify([other]));reset.click();const staleSafe=names();
+        localStorage.setItem(key,'{');create.requestSubmit();$('[data-a=favorite-query-reset]').click();
+        const cleared=localStorage.getItem(key)===null,otherIntact=localStorage.getItem(notesKey)===noteCopy;
+        create.requestSubmit();return {quota,read,recovered,deleted,corrupt,staleSafe,cleared,otherIntact,created:names()};
+      })()`);
+      assert.match(r.quota[0],/Não foi possível salvar/);assert.deepStrictEqual(r.quota.slice(1),['Nome editado',['Original','De outra aba']]);
+      assert.match(r.read[0],/bloqueou a leitura/);assert.deepStrictEqual(r.read.slice(1),['Nome por salvar',['Nome editado','Alterada na outra aba'],['Nome editado','Alterada na outra aba']]);
+      assert.deepStrictEqual(r.recovered,['Nome editado','Alterada na outra aba','Nome por salvar']);assert.deepStrictEqual(r.deleted,['Alterada na outra aba','Nome por salvar']);
+      assert.match(r.corrupt.notice,/ilegíveis/);assert.strictEqual(r.corrupt.raw,'{');assert.strictEqual(r.corrupt.draft,'Depois do descarte');
+      assert.deepStrictEqual(r.staleSafe,['De outra aba']);assert.ok(r.cleared&&r.otherIntact);assert.deepStrictEqual(r.created,['Depois do descarte']);
+    }],
     ['compras calculam valores decimais sem alterar finanças e preservam backup', async () => {
       await fresh();await login('A');const r=await ev(`(()=>{S.notes=[{id:'l',kind:'shopping',t:'Mercado',b:'',c:'g',items:[{id:'old',t:'Antigo',q:'pacote',done:false}]}];S.view='notas';render();const before=JSON.stringify(S.fin.tx),f=document.querySelector('[data-shopping-form]');f.elements.t.value='Arroz';f.elements.qty.value='2';f.elements.unit.value='kg';f.elements.estimated.value='18,00';f.elements.actual.value='17,50';f.requestSubmit();const a=shoppingTotals(S.notes[0].items,'estimatedCents'),b=shoppingTotals([{qty:1.5,actualCents:999}],'actualCents');return {a,b,fin:before===JSON.stringify(S.fin.tx),valid:validBackup(pick()),item:S.notes[0].items[1]}})()`);assert.strictEqual(r.a.value,36);assert.strictEqual(r.a.missing,1);assert.strictEqual(r.b.value,14.99);assert.ok(r.fin&&r.valid);assert.strictEqual(r.item.actualCents,1750);
     }],
