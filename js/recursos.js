@@ -55,14 +55,45 @@ function busca(){
  +sec('Diário',Object.keys(S.dia).filter(d=>{const e=S.dia[d];return h(e.a)||h(e.b)||h(e.c)||h(d)}).sort().reverse(),d=>`${fmt(d)}<small data-priv-text>${esc(plain(S.dia[d].a||S.dia[d].b||S.dia[d].c||'').slice(0,90))}</small>`,d=>`data-a="sgo" data-view="diario" data-ddo="${mDays(d)}"`);
  return `<div class="top"><h1>Resultados</h1></div><p class="vh" role="status">${(n=>n+(n===1?' resultado exibido':' resultados exibidos'))((out.match(/class="item"/g)||[]).length)}</p><div class="res">${out||`<div class="empty">Nada encontrado para “${esc(Q)}”.</div>`}</div>`}
 /* desfazer e refazer gerais */
-let UH=[],UR=[],ULast=null,UTime=0;
+let UH=[],UR=[],ULast=null,UTime=0,UOwner=null;
+function stateStorageOwner(){
+ const owner=SY.uid||null,auth=FB.auth;
+ if(auth&&'currentUser' in auth&&!FB.err&&(auth.currentUser?.uid||null)!==owner)return null;
+ try{
+  const storedOwner=JSON.parse(localStorage.getItem('hub-sync')||'null')?.uid||null;
+  // O save grava o estado inteiro. Uma outra aba pode ter escrito dados desde a última leitura.
+  if(storedOwner!==owner||(localStorage.getItem('hub-v1')||'')!==LAST_SAVED_DATA)return null;
+ }catch(e){return null}
+ return JSON.stringify([owner,FB.on]);
+}
 function updU(){const a=$('#ub'),b=$('#rb');if(a)a.disabled=!UH.length;if(b)b.disabled=!UR.length}
-function undoReset(){UH=[];UR=[];ULast=pickJSON();UTime=0;updU()}
-function track(){if(ULast===null)return;const cur=pickJSON();if(cur===ULast)return;const now=Date.now();
+function undoReset(){UH=[];UR=[];ULast=pickJSON();UTime=0;UOwner=SY.uid||null;updU()}
+function track(){if(UOwner!==(SY.uid||null)){undoReset();return}if(ULast===null)return;const cur=pickJSON();if(cur===ULast)return;const now=Date.now();
  if(now-UTime>900||!UH.length){UH.push(ULast);let tot=UH.reduce((a,s)=>a+s.length,0);while(UH.length>40||tot>12e6)tot-=UH.shift().length}
  UTime=now;ULast=cur;UR=[];updU()}
-function undo(){if(!UH.length){toast('Nada para desfazer');return}const prev=UH.pop();UR.push(ULast);const history=S.history;applyState(JSON.parse(prev));S.history=history;auditLog('undo');ULast=pickJSON();UTime=0;toast('Desfeito. Ctrl+Shift+Z refaz.');render()}
-function redo(){if(!UR.length){toast('Nada para refazer');return}const nx=UR.pop();UH.push(ULast);const history=S.history;applyState(JSON.parse(nx));S.history=history;auditLog('redo');ULast=pickJSON();UTime=0;toast('Refeito.');render()}
+function restoreUndo(redoing){
+ const from=redoing?UR:UH,to=redoing?UH:UR,action=redoing?'refazer':'desfazer';
+ if(!from.length){toast('Nada para '+action);return}
+ if(UOwner!==(SY.uid||null)||stateStorageOwner()===null){
+  toast('Os dados locais ou a conta mudaram. Reabra o Meu Hub para conferir as alterações.');
+  return;
+ }
+ const current=pick(),previous=ULast;
+ applyState(JSON.parse(from.at(-1)));
+ S.history=current.history;
+ auditLog(redoing?'redo':'undo');
+ ULast=pickJSON();
+ if(!save()){
+  applyState(current);S.history=current.history;ULast=previous;
+  toast('Não foi possível '+action+'. Tente novamente após liberar espaço.');
+  return;
+ }
+ from.pop();to.push(previous);UTime=0;
+ render({save:false});
+ toast(redoing?'Refeito.':'Desfeito. Ctrl+Shift+Z refaz.');
+}
+function undo(){restoreUndo(false)}
+function redo(){restoreUndo(true)}
 function genRec(){if(!finInit().rec.length)return 0;const clean=pickJSON()===ULast,n=genRec0();if(n&&clean)ULast=pickJSON();return n}
 document.addEventListener('keydown',e=>{if(!(e.ctrlKey||e.metaKey)||e.altKey)return;const k=e.key.toLowerCase();if(k!=='z'&&k!=='y')return;const t=e.target;if(/INPUT|TEXTAREA|SELECT/.test(t.tagName)||t.isContentEditable)return;e.preventDefault();if(k==='y'||e.shiftKey)redo();else undo()});
 undoReset();
@@ -383,27 +414,28 @@ function distributeWeek({days,items},now){
    load:day.tot-day.planned.reduce((sum,t)=>sum+(moving.has(t.id)?taskMinutes(t):0),0),
    busy:[...day.events,...day.blocks].map(sp),slots:[]
   }));
-  const missed=new Map(held);
-  for(const t of ordered){
-   if(held.has(t.id))continue;
+  const place=(t,original)=>{
    const duration=taskMinutes(t),due=deadline(t);
-   let placed=false;
    for(const day of proposedDays){
     if(day.date>due)break;
-    if(day.load+duration>day.cap)continue;
+    const extra=day===original?0:duration;
+    if(day.load+extra>day.cap)continue;
     const h=autoSlot(day.date,duration,undefined,{windows:day.windows,busy:day.busy,min:day.date===clockDate?min:0});
     if(!h)continue;
     day.slots.push({t,date:day.date,h,duration});
     day.busy.push([mm(h),mm(h)+duration]);
-    day.load+=duration;
-    placed=true;
-    break;
+    if(original&&original!==day)original.load-=duration;
+    day.load+=extra;
+    return true;
    }
-   if(!placed){
-    const reason=due<days[0].date?'Prazo anterior ao início do período':
-     due<=days[6].date?'Sem espaço até o prazo':'Sem espaço nas janelas e na capacidade do período';
-    missed.set(t.id,{t,reason});
-   }
+   return false;
+  };
+  const missed=new Map(held);
+  for(const t of ordered){
+   if(held.has(t.id)||place(t))continue;
+   const due=deadline(t),reason=due<days[0].date?'Prazo anterior ao início do período':
+    due<=days[6].date?'Sem espaço até o prazo':'Sem espaço nas janelas e na capacidade do período';
+   missed.set(t.id,{t,reason});
   }
   const restore=proposedDays.map(day=>day.planned.filter(t=>moving.has(t.id)&&missed.has(t.id)));
   let rerun=false;
@@ -414,7 +446,18 @@ function distributeWeek({days,items},now){
    restore[i].forEach(t=>held.set(t.id,missed.get(t.id)));
    rerun=true;
   });
-  if(!rerun)return {days:proposedDays,missed:[...missed.values()],dateNow};
+  if(rerun)continue;
+  // Cada nova tentativa tem crédito somente da própria carga, já incluída no dia original.
+  let changed;
+  do{
+   changed=false;
+   for(const t of ordered){
+    if(!held.has(t.id)||!missed.has(t.id))continue;
+    const original=proposedDays.find(day=>day.date===t.hd);
+    if(place(t,original)){missed.delete(t.id);changed=true}
+   }
+  }while(changed);
+  return {days:proposedDays,missed:[...missed.values()],dateNow};
  }
 }
 function warnPlan(k,id){
@@ -918,7 +961,7 @@ function dtUp(root){
  (root.querySelectorAll?root.querySelectorAll('input[type=date]:not([data-dt])'):[]).forEach(p=>{
   p.dataset.dt='1';const req=p.required,w=document.createElement('span');w.className='dtw';
   const t=document.createElement('input');t.type='text';t.className=(p.className||'in')+' dtt';t.inputMode='numeric';t.autocomplete='off';t.placeholder='dd/mm/aaaa';t.maxLength=10;
-  t.value=dtBR(p.value);t.required=req;t.disabled=p.disabled;
+  t.defaultValue=dtBR(p.defaultValue);t.value=dtBR(p.value);t.required=req;t.disabled=p.disabled;
   const lb=p.getAttribute('aria-label')||p.labels?.[0]?.textContent.trim()||p.title||'Data';t.setAttribute('aria-label',lb);if(p.title)t.title=p.title;if(p.getAttribute('style'))t.setAttribute('style',p.getAttribute('style'));
   const b=document.createElement('button');b.type='button';b.className='dtb';b.tabIndex=-1;b.disabled=p.disabled;b.setAttribute('aria-label','Abrir calendário: '+lb);b.innerHTML=DTI;
   p.dataset.req=req?'1':'0';p.required=false;p.className='dtp';p.tabIndex=-1;p.setAttribute('aria-hidden','true');p.removeAttribute('style');p.removeAttribute('title');p.removeAttribute('aria-label');

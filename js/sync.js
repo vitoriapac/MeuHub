@@ -228,7 +228,7 @@ function fbInit(){
   FB.auth.onAuthStateChanged(u=>{
    if(fbUnsub){fbUnsub();fbUnsub=null}
    if(u&&SY.uid&&SY.uid!==u.uid){acctSwap(SY.uid,u.uid);return}
-   if(u&&!SY.uid){SY.uid=u.uid;saveSY()}
+   if(u&&!SY.uid){SY.uid=u.uid;saveSY();undoReset()}
    FB.ready=true;FB.on=!!u;FB.email=u&&u.email||'';
    if(u){DBr=firebase.firestore();P='data/users/'+u.uid+'/';metaRef=DBr.doc(P+'hub-meta');DEAD=false;setSt('sync');
     if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});

@@ -444,16 +444,6 @@ const TRASH_SNAP=new Set(['delev','delnote','deltk','dellk','clear','deltx','del
 const FULL_RENDER_ACTIONS=new Set(['ed','edtx','edrec','edbill','fcancel','reccancel','billcancel','cancel']);
 const selectedBulkTasks=f=>[...f.querySelectorAll('[name=task]:checked:not(:disabled)')].map(x=>x.value);
 const weeklyPreviews=new WeakMap();
-function weeklyPlanOwner(){
- const owner=SY.uid||null,auth=FB.auth;
- if(auth&&'currentUser' in auth&&(FB.on||auth.currentUser)&&auth.currentUser?.uid!==owner)return null;
- try{
-  const storedOwner=JSON.parse(localStorage.getItem('hub-sync')||'null')?.uid||null;
-  // O save grava o estado inteiro. Uma outra aba pode ter escrito dados desde a última leitura.
-  if(storedOwner!==owner||(localStorage.getItem('hub-v1')||'')!==LAST_SAVED_DATA)return null;
- }catch(e){return null}
- return JSON.stringify([owner,FB.on]);
-}
 function clearWeeklyPreview(f,message=''){
  weeklyPreviews.delete(f);
  f.querySelector('[data-bulk-preview]')?.replaceChildren();
@@ -474,7 +464,7 @@ function selectForWeeklyPlan(b,id,e){
  }else details.querySelector('summary').focus();
 }
 function handleWeeklyPlan(a,f,date,ids){
- const now=new Date(),owner=weeklyPlanOwner(),preview=a.endsWith('-preview');
+ const now=new Date(),owner=stateStorageOwner(),preview=a.endsWith('-preview');
  const source=owner?weeklyPlanSource(date,ids,now):null;
  const status=f.querySelector('[data-week-plan-status]');
  if(preview){

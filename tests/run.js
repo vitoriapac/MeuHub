@@ -207,6 +207,70 @@ async function main() {
       assert.strictEqual(result.tasks[1].bk.d,result.next);assert.strictEqual(result.load,45);
       assert.match(result.text,/Prazo anterior ao início/);
     }],
+    ['distribuição semanal tenta de novo a tarefa cuja carga original foi mantida', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const start=ds(add(today,1)),weekday=new Date(start+'T12:00').getDay();
+        S.cap=1;S.events=[];S.availability=Object.fromEntries(DIAF.map((_,i)=>[i,i===weekday?[{id:'morning',start:'09:00',end:'10:00'}]:[]]));
+        S.tasks=[{id:'due',t:'Tarefa de 45 min',due:start,dur:45},{id:'held',t:'Planejamento anterior',hd:start,dur:30}];
+        S.view='tarefas';render();
+        const f=$('#bulk-week');f.closest('details').open=true;dtSet(f.elements.date,start);
+        for(const check of f.querySelectorAll('[name=task]'))check.checked=true;
+        f.querySelector('[data-a=bulk-week-preview]').click();
+        const text=f.querySelector('[data-bulk-preview]').textContent,unchanged=S.tasks.every(t=>!t.bk);
+        f.querySelector('[data-a=bulk-week-apply]').click();
+        return {text,unchanged,start,tasks:S.tasks,load:dayLoad(start).tot};
+      })()`);
+      assert.ok(result.unchanged);assert.match(result.text,/09:00–09:30/);
+      assert.match(result.text,/Sem espaço até o prazo/);
+      assert.strictEqual(result.tasks[0].bk,undefined);
+      assert.deepStrictEqual(result.tasks[1].bk,{d:result.start,h:'09:00'});
+      assert.strictEqual(result.load,30);
+    }],
+    ['distribuição semanal preserva dados e histórico se desfazer falhar por quota', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const start=ds(add(today,1));
+        S.tasks=[{id:'task',t:'Planejar'}];S.events=[];S.view='tarefas';render();undoReset();
+        const f=$('#bulk-week');f.closest('details').open=true;dtSet(f.elements.date,start);f.querySelector('[name=task]').checked=true;
+        f.querySelector('[data-a=bulk-week-preview]').click();f.querySelector('[data-a=bulk-week-apply]').click();
+        const state=JSON.stringify(S),stored=localStorage.getItem('hub-v1'),stack=JSON.stringify([UH,UR,ULast,UTime]);
+        const set=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(k,v){if(k==='hub-v1')throw new DOMException('quota','QuotaExceededError');return set.call(this,k,v)};
+        try{$('#toast [data-a=gundo]').click()}finally{Storage.prototype.setItem=set}
+        const failed={message:$('#toast').textContent,memory:JSON.stringify(S)===state,disk:localStorage.getItem('hub-v1')===stored,stack:JSON.stringify([UH,UR,ULast,UTime])===stack};
+        $('#ub').click();
+        const retried=!S.tasks[0].bk&&!JSON.parse(localStorage.getItem('hub-v1')).tasks[0].bk&&S.history.filter(e=>e.type==='undo').length===1;
+        $('#rb').click();
+        const redone=S.tasks[0].bk?.d===start&&JSON.parse(localStorage.getItem('hub-v1')).tasks[0].bk?.d===start;
+        return {failed,retried,redone};
+      })()`);
+      assert.match(result.failed.message,/Não foi possível desfazer/);
+      assert.ok(result.failed.memory&&result.failed.disk&&result.failed.stack);
+      assert.ok(result.retried&&result.redone);
+    }],
+    ['distribuição semanal bloqueia desfazer após escrita de outra aba ou troca de conta', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const start=ds(add(today,1));
+        S.tasks=[{id:'task',t:'Planejar'}];S.events=[];S.view='tarefas';render();undoReset();
+        const f=$('#bulk-week');f.closest('details').open=true;dtSet(f.elements.date,start);f.querySelector('[name=task]').checked=true;
+        f.querySelector('[data-a=bulk-week-preview]').click();f.querySelector('[data-a=bulk-week-apply]').click();
+        const state=JSON.stringify(S),stored=localStorage.getItem('hub-v1'),stack=JSON.stringify([UH,UR,ULast,UTime]);
+        const changed=JSON.stringify({...JSON.parse(stored),notes:[{id:'external',t:'Nota de outra aba',b:''}]});
+        localStorage.setItem('hub-v1',changed);$('#toast [data-a=gundo]').click();
+        const otherTab={message:$('#toast').textContent,memory:JSON.stringify(S)===state,disk:localStorage.getItem('hub-v1')===changed,stack:JSON.stringify([UH,UR,ULast,UTime])===stack};
+        localStorage.setItem('hub-v1',stored);
+        const owner=SY.uid,meta=localStorage.getItem('hub-sync');SY.uid='other';saveSY();
+        $('#ub').click();
+        const account={memory:JSON.stringify(S)===state,disk:localStorage.getItem('hub-v1')===stored,stack:JSON.stringify([UH,UR,ULast,UTime])===stack};
+        SY.uid=owner;localStorage.setItem('hub-sync',meta);
+        return {otherTab,account};
+      })()`);
+      assert.match(result.otherTab.message,/dados locais ou a conta mudaram/i);
+      assert.ok(result.otherTab.memory&&result.otherTab.disk&&result.otherTab.stack);
+      assert.ok(result.account.memory&&result.account.disk&&result.account.stack);
+    }],
     ['distribuição semanal bloqueia prévia alterada e permite tentar de novo após quota', async () => {
       await fresh();await login('A');
       const result=await ev(`(()=>{
@@ -2720,6 +2784,14 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       const fields=()=>ev(`Object.fromEntries(new FormData($('#ftk')))`);
       assert.deepStrictEqual(await fields(),{t:'t-Rascunho A',p:'a',due:'2026-12-04',dur:'45',pj:'Viagem',rc:'w',tg:'casa',wait:'',waitFor:'',waitReviewDate:''});
       await open();await ev("go('tarefas')");assert.strictEqual((await fields()).t,'t-Rascunho A');
+      const weeklyDirty=await ev(`(()=>{
+        const date=$('#bulk-week').elements.date,initial=date.value,clean=!remoteFormDirty();
+        dtSet(date,ds(add(new Date(initial+'T12:00'),1)));
+        const dirty=remoteFormDirty();
+        dtSet(date,initial);
+        return {clean,dirty,restored:!remoteFormDirty()};
+      })()`);
+      assert.deepStrictEqual(weeklyDirty,{clean:true,dirty:true,restored:true});
       await ev(`(async()=>{const d=firebase.firestore(),c=__cloud(),m=c["data/users/A/hub-meta"],st=JSON.parse(c["data/users/A/hub-d-core-0"].s);
         st.tasks.push({id:'remote-a5',t:'Tarefa remota',done:false});const s=JSON.stringify(st),rev=m.rev+1;
         await d.doc("data/users/A/hub-d-core-0").set({rev,i:0,s});await d.doc("data/users/A/hub-meta").set({...m,rev,dev:"A5-remoto",doms:{...m.doms,core:{rev,n:1,len:s.length}}})})()`);
