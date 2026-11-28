@@ -676,6 +676,33 @@ test('dependências: conclusões concorrentes no mesmo dia exigem nova retomada 
  assert.equal(a.taskReady(a.S.tasks[1]),true);
 });
 
+test('dependências: mesclagem de cópias repete conclusões conhecidas sem invalidar revisão', () => {
+ const a=createAppSandbox(),date='2026-11-27';
+ const copy=revision=>{
+  const blocker={id:'b',done:true,dd:date,completionRevision:revision};
+  return {tasks:[blocker,{id:'t',blockedBy:['b'],reviewedDependencies:a.taskDependencyReviewVersion([blocker])}]};
+ };
+ const left=copy('local'),right=copy('remota'),newer=copy('nova');
+ const join=(l,r)=>a.merge3(undefined,l,r,[]);
+ const merged=join(left,right),revision=merged.tasks[0].completionRevision;
+ assert.equal(join(right,left).tasks[0].completionRevision,revision);
+ merged.tasks[1].reviewedDependencies=a.taskDependencyReviewVersion([merged.tasks[0]]);
+ for(const source of [left,right,merged]){
+  for(const [local,remote] of [[merged,source],[source,merged]]){
+   const repeated=join(local,remote);
+   a.S.tasks=repeated.tasks;
+   assert.equal(repeated.tasks[0].completionRevision,revision);
+   assert.equal(a.taskReady(repeated.tasks[1]),true);
+  }
+ }
+ const updated=join(merged,newer);
+ assert.equal(updated.tasks[0].completionRevision,join(left,join(right,newer)).tasks[0].completionRevision);
+ assert.notEqual(updated.tasks[0].completionRevision,revision);
+ a.S.tasks=updated.tasks;
+ assert.equal(a.taskDependencyStatus(updated.tasks[1]),'done');
+ assert.equal(a.taskReady(updated.tasks[1]),false);
+});
+
 test('dependências: leitura de cadeia inteira reutiliza o índice e o grafo, com conferência posterior atualizada', () => {
  const a=createAppSandbox(),count=6000;
  let idReads=0,edgeReads=0,tail=[];

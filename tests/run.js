@@ -575,6 +575,33 @@ async function main() {
       })()`);
       assert.deepEqual(r,{reviewBeforeDate:true,refused:true,resumed:true,nextReady:true,nextWait:false,nextLinked:false,previousLinks:['b']});
     }],
+    ['dependências: reimportar a mesma cópia preserva a retomada após mesclagem', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(async()=>{
+        const copy=revision=>{
+          const blocker={id:'b',t:'Obter autorização',done:true,dd:T,completionRevision:revision};
+          return {tasks:[blocker,{id:'t',t:'Enviar relatório',blockedBy:['b'],reviewedDependencies:taskDependencyReviewVersion([blocker])}],events:[]};
+        };
+        const remote=copy('remota'),newer=copy('nova');
+        S.tasks=copy('local').tasks;
+        const merge=async data=>{
+          S.view='backup';render();
+          await prepareBackup('bkmerge',new File([JSON.stringify(data)],'tarefas.json'));
+          $('[data-a=backup-apply]').click();
+        };
+        const dependent=()=>S.tasks.find(t=>t.id==='t'),blocker=()=>S.tasks.find(t=>t.id==='b');
+        await merge(remote);
+        const needsReview=!taskReady(dependent()),revision=blocker().completionRevision;
+        S.view='hoje';render();
+        $('[data-task-dependency-review] [data-a=task-resume]').click();
+        const reviewed=taskReady(dependent());
+        await merge(remote);
+        const stable=blocker().completionRevision===revision&&taskReady(dependent());
+        await merge(newer);
+        return {needsReview,reviewed,stable,newReview:!taskReady(dependent())&&blocker().completionRevision!==revision};
+      })()`);
+      assert.deepEqual(r,{needsReview:true,reviewed:true,stable:true,newReview:true});
+    }],
     ['dependências: histórico sem foco preserva a opção de reabrir a tarefa', async () => {
       await fresh(); await login('A');
       const r=await ev(`(()=>{

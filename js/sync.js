@@ -53,12 +53,38 @@ function mergeTaskDependencies(base,local,remote){
  // Com uma base comum, uma remoção explícita vence uma cópia inalterada.
  return [...new Set([...l,...r])].filter(id=>!b.has(id)||l.has(id)&&r.has(id));
 }
+function taskCompletionRevisions(revision){
+ const revisions=[],pending=[revision];
+ while(pending.length){
+  const value=pending.pop();
+  if(typeof value!=='string'||!value)continue;
+  const prefix=/^merge:(\d+):/.exec(value);
+  const split=prefix&&prefix[0].length+Number(prefix[1]);
+  if(prefix&&split<=value.length)pending.push(value.slice(prefix[0].length,split),value.slice(split));
+  else revisions.push(value);
+ }
+ return revisions;
+}
 function mergeTaskCompletionRevision(base,local,remote){
  if(local===remote||remote===base)return local;
  if(local===base)return remote;
- // As duas conclusões são novas. A marca combinada deve diferir de ambas em qualquer ordem.
- const [first,second]=[local??'',remote??''].sort();
- return 'merge:'+first.length+':'+first+second;
+ // A mesma conclusão pode reaparecer em uma cópia. Cada marca entra no conjunto uma única vez.
+ const revisions=[...new Set([...taskCompletionRevisions(local),...taskCompletionRevisions(remote)])].sort();
+ return revisions.length?revisions.reduceRight((tail,first)=>'merge:'+first.length+':'+first+tail):'';
+}
+function keepMergedBackupReviews(tasks,local,remote){
+ let byId;
+ return tasks.map(t=>{
+  const l=local.get(t.id)?.reviewedDependencies,r=remote.get(t.id)?.reviewedDependencies;
+  if(t.reviewedDependencies!==''||l===r||l===undefined||r===undefined)return t;
+  const ids=taskDependencyIds(t);
+  if(!ids.length)return t;
+  byId??=new Map(tasks.map(task=>[task.id,task]));
+  const blockers=ids.map(id=>byId.get(id));
+  if(blockers.some(task=>!task?.done))return t;
+  const review=taskDependencyReviewVersion(blockers);
+  return review===l||review===r?{...t,reviewedDependencies:review}:t;
+ });
 }
 function projectCompletionState(project){
  const {status,completedOn}=project;
@@ -77,7 +103,7 @@ function merge3(b,l,r,conflicts,path=[]){
    const B=new Map((b||[]).map(x=>[x.id,x])),L=new Map(l.map(x=>[x.id,x])),R=new Map(r.map(x=>[x.id,x])),out=[],seen=new Set();
    [...l,...r.filter(x=>!L.has(x.id))].forEach(x=>{const id=x.id;if(seen.has(id))return;seen.add(id);const bi=B.get(id),li=L.get(id),ri=R.get(id);
     if(li&&ri)out.push(merge3(bi,li,ri,conflicts,[...path,{id}]));else if(li){if(!bi||!jeq(bi,li))out.push(li)}else if(ri){if(!bi||!jeq(bi,ri))out.push(ri)}});
-   return out}
+   return b===undefined&&path.length===1&&path[0]==='tasks'?keepMergedBackupReviews(out,L,R):out}
   if(conflicts)conflicts.push({path,local:l,remote:r});return l}
  if(l&&r&&typeof l==='object'&&typeof r==='object'&&!Array.isArray(l)&&!Array.isArray(r)){
   const record=path.length===2&&path[1]&&typeof path[1]==='object',task=record&&path[0]==='tasks',project=path.length===2&&path[0]==='projects',differentStatus=project&&l.status!==r.status,o={};
