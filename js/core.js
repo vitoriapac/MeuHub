@@ -1049,8 +1049,9 @@ function habitDayStreak(h,day,calendar=habitCalendar(h),localDay=T){
  return n;
 }
 function habitWeekStreak(h,day,calendar=habitCalendar(h),current=habitWeekProgress(h,day,calendar),localDay=T){
- const monday=habitWeekStart(day),open=ds(monday)<=localDay&&localDay<=ds(add(monday,6));
- if(current.required&&current.done<current.required&&!open)return 0;
+ const monday=habitWeekStart(day),sunday=ds(add(monday,6));
+ const closed=sunday<=day&&sunday<localDay;
+ if(current.required&&current.done<current.required&&closed)return 0;
  let n=current.required&&current.done>=current.required?1:0;
  let date=add(monday,-7);
  while(true){

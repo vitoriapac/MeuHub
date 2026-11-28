@@ -158,6 +158,16 @@ test('hábitos encerram sequências por falta histórica e mantêm a tolerância
   assert.equal(habitWeekStreak(weekly, '2026-11-22', weekCalendar, sunday, '2026-11-23'), 0);
 });
 
+test('hábitos semanais preservam a sequência anterior em recorte histórico parcial', () => {
+  const { habitCalendar, habitWeekProgress, habitWeekStreak } = app;
+  const h = { perWeek: 1, log: { '2026-11-15': 1, '2026-11-20': 1 } };
+  const calendar = habitCalendar(h), thursday = '2026-11-19', sunday = '2026-11-22';
+  const partial = habitWeekProgress(h, thursday, calendar);
+  assert.equal(partial.done, 0, 'a marcação de sexta fica fora do recorte até quinta');
+  assert.equal(habitWeekStreak(h, thursday, calendar, partial, '2026-11-26'), 1);
+  assert.equal(habitWeekStreak(h, sunday, calendar, habitWeekProgress(h, sunday, calendar), '2026-11-26'), 2);
+});
+
 test('hábitos atravessam pausas longas sem perder o último período cumprido', () => {
   const { habitCalendar, habitSetRule, habitPlanPause, habitDayStreak, habitWeekProgress, habitWeekStreak } = app;
   const daily = { log: { '2025-01-01': 1 } };

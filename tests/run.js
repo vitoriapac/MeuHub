@@ -2341,6 +2341,22 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.match(r.current[0],/1 dia seguido/);assert.match(r.history[0],/0 dias seguidos/);
       assert.match(r.current[1],/1 semana seguida/);assert.match(r.history[1],/0 semanas seguidas/);
     }],
+    ['hábitos semanais usam o mesmo recorte até quinta na grade atual e no histórico', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const previous=today,old=T;try{
+        S.habits=[{id:'w',n:'Caminhar',perWeek:1,log:{'2026-11-15':1,'2026-11-20':1}}];
+        const labels=()=>$('.habit-row .t small').textContent;
+        const todayAt=day=>{today=new Date(2026,10,day,12);T=ds(today);render()};
+        S.view='habitos';todayAt(19);const partial=labels();
+        todayAt(26);$('[data-a=habit-week][data-id=older]').click();const partialHistory=labels(),period=$('#habit-period-date').textContent;
+        todayAt(29);const completeHistory=labels();
+        return {partial,partialHistory,period,completeHistory};
+      }finally{today=previous;T=old}})()`);
+      assert.match(r.period,/19\/11\/2026/);
+      assert.match(r.partial,/0 de 1 nesta semana · 1 semana seguida/);
+      assert.strictEqual(r.partialHistory,r.partial);
+      assert.match(r.completeHistory,/1 de 1 nesta semana · 2 semanas seguidas/);
+    }],
     ['hábitos preservam rascunho, marcação e datas da pausa na grade móvel e no backup', async () => {
       await fresh();await login('A');
       await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:780,deviceScaleFactor:1,mobile:true});
