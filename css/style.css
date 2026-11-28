@@ -364,9 +364,10 @@ form.bar .in.grow{flex:1;min-width:140px}
 .habit-row .t{overflow-wrap:anywhere}
 .habit-row h3{margin:0;font-size:var(--type-body);font-weight:600}
 .habit-row .t small{display:block;color:var(--mute)}
-.habit-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--space-1)}
+.habit-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,1.8rem),1fr));gap:var(--space-1)}
 .habit-day{display:grid;justify-items:center;align-content:start;gap:var(--space-1);color:var(--mute);text-align:center}
-.habit-day small,.habit-neutral{font-size:var(--type-small);overflow-wrap:anywhere}
+.habit-day small,.habit-neutral{font-size:var(--type-small)}
+@media (max-width:520px){.habit-day small span{display:block}}
 .habit-day[data-habit-today] small{color:var(--ink);font-weight:600}
 .habit-day .chk{margin:0}
 .habit-day .chk:disabled{cursor:default}
@@ -419,6 +420,7 @@ form:has(>.capture-label){align-items:end}
 [data-gdep]{width:140px!important}
 .tgc{background:var(--tag-bg);color:#161616;border:0;cursor:pointer;font:inherit;font-size:var(--type-small);padding:var(--space-1) var(--space-2)}
 .rv4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+#monthly-review .rv4{grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr))}
 #monthly-review .stat .pill{padding-inline:var(--space-2)}
 @media (max-width:860px){.rv4{grid-template-columns:repeat(2,1fr)}}
 .syn{pointer-events:none;font-size:var(--type-small);opacity:.85;cursor:default}

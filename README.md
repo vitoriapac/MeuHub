@@ -25,7 +25,7 @@ Um painel pessoal brasileiro que reúne **planejamento do dia**, **controle fina
 - **Hoje e Carga do Dia:** caixa de entrada, revisão semanal com pendências, próximos passos escolhidos nos projetos, notas e metas com data de revisão, além dos hábitos, planejamento individual para a próxima semana, prioridades, alertas e cálculo de capacidade. As sugestões consideram a capacidade e um horário livre; podem ser dispensadas até o próximo carregamento. A captura mantém seus campos ao alternar tipos. Planejar uma tarefa não altera seu prazo; em Tarefas, o planejamento em lote permite selecionar, revisar e desfazer a operação. Tarefas recorrentes são planejadas individualmente. A ação **Adiar para amanhã** altera o prazo para o dia seguinte e retira a tarefa de Hoje.
 - **Rotina (Manhã e Noite):** passo a passo guiado configurável com registro de dias seguidos.
 - **Tarefas, Agenda e Metas:** visualização de tarefas em **Lista** ou **Semana por turnos** (Manhã, Tarde, Noite e Qualquer hora) com arrastar e soltar, prioridades, subtarefas, recorrência, captura para caixa de entrada ou tarefa com data planejada independente do prazo, encaixe individual em Hoje e metas com acompanhamento por quantidade ou tarefas. Em Metas, use **Nova meta** para acessar o formulário ao final da página; edição e opções de acompanhamento ficam depois do conteúdo de cada meta; o próximo passo pode ser planejado para hoje sem alterar seu prazo. Na agenda diária, **Ações dos compromissos do dia** reúne edição, exclusão e ações das tarefas em botões maiores, inclusive para eventos curtos ou simultâneos.
-- **Hábitos e Pomodoro:** hábitos diários ou de 1 a 7 vezes por semana, grade de registros e timer Pomodoro (25 min foco / 5 min pausa). Ao mudar a frequência, os registros são preservados e a sequência passa a usar a meta atual. Em Início e Hoje, os indicadores de hábitos diários são separados das metas semanais cumpridas.
+- **Hábitos e Pomodoro.** Escolha uma frequência diária, dias específicos ou uma meta de 1 a 7 vezes por semana. Consulte os registros em períodos de sete dias e marque pausas nas opções do hábito. A grade preserva as marcações e usa a regra vigente em cada data. Início e Hoje mostram separadamente os hábitos previstos para hoje e as metas semanais. O Pomodoro oferece 25 minutos de foco e 5 de pausa.
 
 Em telas estreitas ou com texto ampliado, os atalhos que não cabem na barra inferior ficam em **Mais**. O resumo diário pode ser dispensado em **Hoje** ou **Lembretes**, onde as pendências continuam disponíveis para consulta.
 
@@ -45,6 +45,8 @@ Em **Tarefas → Configurações e ferramentas → Distribuir tarefas na semana*
 ### 3. Conhecimento, Bem-Estar e Recursos Globais
 
 Notas abre em leitura. Use **Editar** para formatar e salvar, ou **Opções** para fixar, revisar, trocar a cor ou arquivar. Rascunhos de edição e da captura de Tarefas ficam neste aparelho, por conta, até salvar ou descartar. Se a nota original mudar durante a edição, é possível guardar a versão local como uma nova nota.
+
+Em **Tarefas**, **Finanças → Lançamentos** e **Notas**, abra os filtros e use **Salvar filtros atuais** para criar uma consulta favorita. A consulta fica neste navegador, separada por conta e fora do backup. **Aplicar** usa o período em exibição. Se uma referência tiver sido removida, o app avisa e mantém os filtros em uso.
 - **Notas, Diário, Humor e Leituras:** notas fixáveis com checklist e modelos agrupados em **Usar modelo**, listas de compras com quantidades, edição, duplicação, compartilhamento, orçamento estimado, histórico de compras e sugestões de itens, atalhos para notas fixadas, recentes e para revisitar, além de sugestões por etiqueta ou ligação, diário com perguntas guiadas e retrospectiva do ano, registro de humor e estante de livros/cursos/filmes/séries.
 - **Conexões (`links2`) e Etiquetas:** qualquer item do hub pode ser conectado a outro (ex.: ligar uma tarefa a uma nota ou meta) e filtrado por `#etiquetas`.
 - **Paleta de Comandos (`Ctrl+K`) e Busca Global:** navegue, execute ações ou encontre qualquer item instantaneamente.
@@ -125,6 +127,8 @@ python -m http.server 8080
 
 # Executar os testes unitários rápidos (~100 ms)
 node --test tests/unit.test.js
+node --test tests/globals.test.js
+node --experimental-vm-modules scripts/check-globals.js
 
 # Executar os cenários de teste ponta a ponta (Node 24+, sem dependências)
 node tests/run.js
@@ -135,9 +139,13 @@ node tests/run.js --filter=financas
 
 Os testes unitários (`node --test tests/unit.test.js`) validam funções puras em ~0,1 s, e o executor [`tests/run.js`](file:///c:/Users/vitor/Documents/MeuHub/tests/run.js) abre o site em um Chrome ou Edge headless com Firebase simulado e valida login, sincronização por domínio, mescla entre aparelhos, troca de conta, saída, modo sem internet, integridade de emojis UTF-16, todas as 20 telas e 7 abas de finanças, cache-busting, rede lenta, falhas de armazenamento, gravação concorrente, PWA/Service Worker e cenários de regressão de segurança, privacidade, acessibilidade e desempenho. Se o navegador não for encontrado automaticamente, defina a variável de ambiente `CHROME_PATH`.
 
+O verificador de nomes globais compila em modo módulo, sem executar, os scripts clássicos carregados pelo `index.html`. A gramática difere da usada pelo navegador, especialmente para declarações em blocos e combinações de `var` e funções. A análise também fica limitada a declarações estáticas e à estrutura atual do HTML, sem considerar atribuições dinâmicas ou distinguir tags de script em trechos inertes como `<template>`. Os cenários no navegador verificam o carregamento real.
+
 ### Arquivados e planejamento
 
 A central **Arquivados** reúne notas, listas, tarefas, metas e projetos, permitindo buscar e restaurar sem perder vínculos ou histórico. Ao arquivar uma meta, as tarefas pendentes que ela acompanha diretamente, por ligação, projeto ou etiqueta são pausadas. Ao restaurar, permanecem pausadas as tarefas arquivadas individualmente ou por outra meta. Tarefas recorrentes arquivadas não geram novas ocorrências enquanto estiverem pausadas; prazos e horários são preservados.
+
+Nas **Opções da tarefa**, escolha quais tarefas precisam ser concluídas primeiro. Em **Hoje**, confira dependências prontas para revisão ou que precisam de correção. Quando os bloqueadores estiverem concluídos, use **Retomar tarefa** para voltar a executá-la. Se um bloqueador for reaberto, a tarefa dependente volta a ficar bloqueada.
 
 Na Agenda, configure uma ou mais janelas de horário para cada dia da semana. A primeira janela substitui o padrão de 8h a 22h; remover todas torna o dia indisponível, e “Usar padrão” recupera o horário inicial. A capacidade diária é um limite separado. As janelas são incluídas no backup e na sincronização.
 
@@ -179,7 +187,7 @@ A conferência também oferece acesso aos lançamentos do mês ainda não marcad
 
 Na revisão semanal, projetos sem próximo passo disponível oferecem ações para escolher uma tarefa vinculada, marcar uma data de revisão ou arquivar. Ao marcar uma data futura, o projeto sai das pendências até o dia escolhido. A data pode ser alterada ou removida em **Editar projeto**. Projetos com próximo passo disponível continuam acessíveis na revisão. As notas com revisão próxima mostram projetos e tarefas diretamente vinculados e permitem reagendar ou arquivar. A rotina noturna mostra a carga de amanhã em relação à capacidade. Em Backup, o roteiro de ensaio oferece um registro manual por conta neste navegador; ele não é sincronizado nem comprova que a restauração funcionou.
 
-Em **Hoje → Retrospectiva mensal**, escolha um mês até o atual. O resumo conta tarefas, leituras e projetos pela data de conclusão e hábitos pelas marcações. O mês em andamento vai até hoje, e a seção indica os limites de cobertura dos registros. A opção **Finanças** da revisão semanal também controla os totais da retrospectiva. O resumo desconta estornos e exibe lançamentos agendados para depois de hoje em separado. **Criar nota sobre este mês** abre o editor na seção e guarda a nota pessoal em Notas, sem copiar os totais.
+Em **Hoje → Retrospectiva mensal**, escolha um mês até o atual. Se o mês for um campo de texto, use `AAAA-MM`. O resumo conta tarefas, leituras, mídias e projetos pela data de conclusão e hábitos pelas marcações. O mês em andamento vai até hoje, e a seção indica os limites de cobertura dos registros. A opção **Finanças** da revisão semanal também controla os totais da retrospectiva. O resumo desconta estornos e exibe lançamentos agendados para depois de hoje em separado. **Criar nota sobre este mês** abre o editor na seção e guarda a nota pessoal em Notas. Trocar de mês fecha o editor e conserva o rascunho no navegador.
 
 O roteiro de recuperação entre aparelhos usa uma conta exclusiva de teste e dados fictícios. Consulte o [ensaio de recuperação](tasks/ensaio-recuperacao.md).
 

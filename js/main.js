@@ -223,6 +223,9 @@ function taskEditTrigger(id){
 function submitTask(form,editing){
  const data=new FormData(form),v=Object.fromEntries(data),e=editing?cur('tk','tasks'):null;
  if(editing&&!e){toast('A tarefa foi removida.');return}
+ if(taskPaused(e)){
+  ED=null;toast('Restaure a tarefa ou a meta antes de editar.');renderKeepDraft({save:false},form);return;
+ }
  const oldIds=taskDependencyIds(e),blockedBy=[...new Set(data.getAll('blockedBy').filter(taskDependencyId))];
  const changed=oldIds.length!==blockedBy.length||blockedBy.some(id=>!oldIds.includes(id));
  if(stateStorageOwner()===null){toast('Os dados locais ou a conta mudaram. Reabra o Meu Hub para conferir.');return}
@@ -345,7 +348,10 @@ function monthlyReviewSelectedMonth(){
 function refreshMonthlyReview(details){
  if(!details?.open)return;
  const month=monthlyReviewSelectedMonth();
- details.querySelector('#monthly-review-month').value=month;
+ const input=details.querySelector('#monthly-review-month'),format=details.querySelector('#monthly-review-format');
+ input.value=month;
+ format.hidden=input.type!=='text';
+ if(format.hidden)input.removeAttribute('aria-describedby');else input.setAttribute('aria-describedby',format.id);
  details.querySelector('[data-monthly-results]').innerHTML=monthlyReviewBody(month,monthlyReviewNoteEdit);
 }
 function openMonthlyReviewNote(button,month){
@@ -536,6 +542,7 @@ function revealFinanceTab(tabs=$('#main .ftabs')){
 window.addEventListener('resize',()=>revealFinanceTab());
 function render(opts){
  pauseUnavailableFocus();
+ if(ED?.t==='tk'&&taskPaused(cur('tk','tasks')))ED=null;
  if(contextNoteOrigin&&(S.view!=='notas'||contextNoteOrigin.owner!==SY.uid))contextNoteOrigin=null;
  if(S.view!=='backup'||Q){backupPending=null;backupMessage='';backupStatusGroup='copy'}
  const sameView=PGV===S.view,prevScroll=sameView?window.scrollY:0;
@@ -1383,9 +1390,10 @@ document.addEventListener('change',e=>{
  if(e.target.id==='monthly-review-month'){
   const month=e.target.value,current=monthlyReviewSelectedMonth();
   if(!monthlyReviewMonthValid(month)||month>T.slice(0,7)){
-   e.target.value=current;toast('Escolha um mês até o mês atual.');return;
+   e.target.value=current;toast(e.target.type==='text'?'Informe um mês até o atual no formato AAAA-MM.':'Escolha um mês até o mês atual.');return;
   }
   if(month!==current){
+   if(NOTE_EDIT===monthlyReviewNoteEdit)NOTE_EDIT='';
    monthlyReviewSelection={owner:SY.uid,month};monthlyReviewNoteEdit='';
    refreshMonthlyReview(e.target.closest('#monthly-review'));
   }

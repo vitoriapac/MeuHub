@@ -2,6 +2,8 @@
 
 Data: 27/11/2026. Etapa de avaliação prevista no plano de melhorias, após esperas e conferência financeira. Base: código e documentação atuais; não houve nova inspeção visual nesta etapa.
 
+Atualização da evolução integrada: as três propostas foram implementadas. A retrospectiva também conta projetos concluídos com data real registrada em `completedOn`. O prazo continua em `end`. Projetos concluídos sem data ficam fora da contagem mensal. As seções abaixo preservam a avaliação feita antes da implementação.
+
 ## Decisões e ordem de implementação
 
 | Ordem | Proposta | Decisão | Benefício |

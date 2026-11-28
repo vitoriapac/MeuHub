@@ -768,8 +768,8 @@ function monthlyReviewBody(month,editKey){
  if(!period)return '';
  const {start,end,partial,counts,undated}=period,year=month.slice(0,4);
  const stats=[['tasks','Tarefas concluídas','tarefas','Tarefas','p'],['habits','Registros de hábitos','habitos','Hábitos','b'],
-  ['reads','Leituras concluídas','leituras','Leituras','y'],['projects','Projetos concluídos','projetos','Projetos','g']];
- const missing=[[undated.tasks,'tarefa','tarefas'],[undated.reads,'leitura','leituras'],[undated.projects,'projeto','projetos']]
+  ['reads','Leituras e mídias concluídas','leituras','Leituras','y'],['projects','Projetos concluídos','projetos','Projetos','g']];
+ const missing=[[undated.tasks,'tarefa','tarefas'],[undated.reads,'item de leituras e mídias','itens de leituras e mídias'],[undated.projects,'projeto','projetos']]
   .filter(([count])=>count).map(([count,singular,plural])=>count+' '+(count===1?singular:plural));
  const note=monthlyReviewNote(month);
  return `<p data-monthly-period>${partial?'Mês em andamento · ':''}${dtBR(start)} a ${dtBR(end)}</p>
@@ -785,7 +785,7 @@ function monthlyReviewBody(month,editKey){
 }
 function monthlyReviewPanel(){
  return `<details id="monthly-review" style="margin-top:var(--space-3)"><summary>Retrospectiva mensal</summary>
- <div class="panel"><div class="bar"><label class="lb capture-label">Mês da retrospectiva<input class="in" id="monthly-review-month" type="month" max="${T.slice(0,7)}" value="${T.slice(0,7)}"></label></div>
+ <div class="panel"><div class="bar"><label class="lb capture-label">Mês da retrospectiva<input class="in" id="monthly-review-month" type="month" max="${T.slice(0,7)}" value="${T.slice(0,7)}"></label><small id="monthly-review-format" hidden>Formato AAAA-MM</small></div>
  <div data-monthly-results></div></div></details>`;
 }
 function histCard(){
@@ -1157,7 +1157,7 @@ function habitos(){
    const label=`${h.n} em ${habitFullDate(day)}`;
    const mark=eligible||habitMarked(h,day)?habitCheckbox(h,day,eligible,eligible?label:`${label}, registro fora do plano. ${state}`):
     `<span class="habit-neutral" title="${state}">${status==='paused'?ic('pause',16):'<span aria-hidden="true">–</span>'}<span class="vh">${esc(label)}, ${state.toLowerCase()}</span></span>`;
-   return `<div class="habit-day" ${day===T?'data-habit-today':''}><small>${DIA[d.getDay()]} ${d.getDate()}</small>${mark}</div>`;
+   return `<div class="habit-day" ${day===T?'data-habit-today':''}><small>${DIA[d.getDay()]} <span>${d.getDate()}</span></small>${mark}</div>`;
   }).join('');
   return `<article class="habit-record"><div class="habit-row"><div class="t"><h3>${esc(h.n)}</h3><small>${frequency}${habitInfo(h,calendar,end)}</small></div>
   <div class="habit-days" role="group" aria-label="Registros de ${esc(h.n)}">${cells}</div></div>${habitScheduleDetails(h,calendar)}</article>`;

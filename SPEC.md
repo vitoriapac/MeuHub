@@ -30,6 +30,15 @@ Painel pessoal (tarefas, agenda, hábitos, notas, finanças, Spotify, clima…) 
 | Clima | Busca de cidade ou localização → Open-Meteo (sem chave). Só coordenadas saem do aparelho. |
 | Backup | Baixa/compartilha/importa JSON, com diagnóstico de espaço por área e recuperação de cópia local e versões automáticas via `IndexedDB` (`meuhub-db` com compactação `gzip`), além de arquivamento anual para Finanças e Diário (`fin-archive-<ano>` e `dia-archive-<ano>`). A importação válida substitui o estado atual após guardar uma versão local; se não conseguir preservá-la, interrompe a operação. |
 
+## Planejamento e revisão
+
+- **Tarefas.** A distribuição semanal apresenta sete dias de prévia, respeita janelas, duração, capacidade, compromissos e prazo e confirma apenas os encaixes ainda válidos. As dependências mantêm a tarefa fora da execução até que todos os bloqueadores estejam concluídos e a retomada seja confirmada. Reabrir um bloqueador suspende a execução novamente.
+- **Projetos e notas.** A conclusão usa a data real informada. Projetos parados podem ser revistos em data escolhida. As notas de uma tarefa, projeto ou meta priorizam revisões vencidas e permitem reagendar junto ao item.
+- **Hoje.** A retrospectiva mensal reúne os registros disponíveis até hoje, identifica lacunas de cobertura e oferece uma nota de reflexão editável. Tarefas, leituras, mídias e projetos entram pela data de conclusão. O resumo financeiro é opcional e segue a configuração de Privacidade.
+- **Hábitos.** Dias específicos e pausas têm vigência por data local. A frequência semanal usa de segunda a domingo e ajusta o alvo pelos dias ativos. O histórico continua consultável pelas regras então vigentes.
+- **Finanças.** A simulação de compra pode guardar seus parâmetros no aparelho, separados por conta. Ao reabrir, o simulador usa os lançamentos atuais e solicita correção se uma referência ficou indisponível.
+- **Consultas favoritas.** Tarefas, Lançamentos e Notas guardam filtros no navegador, separados por conta. Aplicar uma favorita conserva o período em exibição. Uma referência removida impede a aplicação e mantém a consulta atual.
+
 ## Stack
 
 - HTML + CSS + JS puro em **scripts clássicos** (`<script src>` em ordem, mesmo escopo global) em 8 arquivos. Sem build, sem npm, sem framework.

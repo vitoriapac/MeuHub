@@ -93,13 +93,13 @@ O estado é inicializado em `js/core.js` e mesclado com o conteúdo local válid
 
 | Campo | Conteúdo principal |
 |---|---|
-| `tasks` | Tarefas com espera opcional (`wait`, `waitFor`, `waitReviewDate`), `id`, `t`, `done`, prioridade `p`, prazo `due`, data planejada `hd`, bloco opcional `bk`, `archived` e `seriesId` de recorrências novas. |
+| `tasks` | Tarefas com espera opcional (`wait`, `waitFor`, `waitReviewDate`), `id`, `t`, `done`, prioridade `p`, prazo `due`, data planejada `hd`, bloco opcional `bk`, `archived` e `seriesId` de recorrências novas. `blockedBy` guarda IDs de bloqueadores. `completionRevision` e `reviewedDependencies` ligam a retomada explícita às conclusões revisadas. |
 | `events` | Compromissos com título `t`, data `d` e horário `h`. |
-| `notes`, `links`, `inbox` | Notas, atalhos e capturas pendentes. |
-| `habits` | Hábitos com `id`, nome `n` e registros `log` por data; `perWeek` opcional define a meta de 1 a 7 vezes por semana. Sem esse campo, o hábito é diário. |
+| `notes`, `links`, `inbox` | Notas, atalhos e capturas pendentes. A nota de reflexão contém `retrospectiveMonth` quando associada a um mês. |
+| `habits` | Hábitos com `id`, nome `n` e registros `log` por data. Os legados usam meta `perWeek` ou frequência diária. `habitChanges` guarda eventos identificados de regra, pausa e retomada com vigência por data local. |
 | `fin` | Objeto financeiro com `tx`, `acc`, `rec`, `bills`, `bud`, `goals` e outras coleções. `primary` opcional identifica a conta principal escolhida. |
 | `metas` | Metas pessoais e acompanhamentos; `archived` e `pausedTaskIds` preservam o escopo de tarefas pausadas ao arquivar. |
-| `projects` | Projetos independentes com `id`, nome, situação, datas opcionais e referências tipadas em `refs`; os registros referenciados não são copiados. |
+| `projects` | Projetos com referências tipadas em `refs`, prazo `end`, data real de conclusão `completedOn` e data opcional para revisar um projeto parado `reviewDate`. Projetos concluídos antigos podem ter a data de conclusão desconhecida. |
 | `history` | Eventos sincronizáveis com identificador técnico, tipo e horário; sem nomes, valores ou conteúdo, com limite de 100 eventos e 90 dias. |
 | `dia`, `rot`, `rotPrefs`, `rev`, `revprefs` | Diário, rotina e preferências de revisão. `rev` não é o contador de sincronização. |
 | `menu`, `cards`, `pal`, `themeMode`, `keys`, `hc`, `rmo` | Personalização do menu, cards, aparência e preferências de acessibilidade (`SK`). |
@@ -118,6 +118,8 @@ Esta tabela resume os campos mais relevantes; `DEF_STATE()`, `S`, `SK` e `validB
 | `hub-snaps` | Até 8 versões locais, sujeitas ao espaço disponível, com estado e metadados; criadas automaticamente e antes de operações de recuperação ou mesclagem (não incluídas em `hub-acct-<uid>`). | Apenas neste aparelho. |
 | `hub-history` | Histórico local anterior, migrado com IDs estáveis para `S.history` e sujeito à retenção de 90 dias. | Por conta (trocado via `acctSwap`). |
 | `hub-view-profiles` | Perfis nomeados de cards e menu; não são incluídos em backups nem sincronizados. | Por conta (trocado via `acctSwap`). |
+| `["hub-draft", uid, "purchase-hypotheses"]` | Parâmetros das hipóteses de compra. | Neste navegador, por conta. Fora do backup e da sincronização. |
+| `["hub-draft", uid, "favorite-queries", domínio]` | Filtros nomeados de Tarefas (`tarefas`), Lançamentos (`lanc`) e Notas (`notas`). | Neste navegador, por conta. Fora do backup e da sincronização. |
 | `hub-acct-<uid>` | Cópia das chaves da conta anterior (`hub-v1`, `hub-sync`, `hub-history`, `hub-view-profiles`, excluindo `hub-snaps`) ao alternar usuários no navegador. | Persistente por `uid`. |
 | `hub-wxc` | Cache de 30 minutos da resposta meteorológica do Open-Meteo (`{ key, ts, cur, d }`). | Global do navegador. |
 | `hub-ui` | Chaves leves de navegação (`view`, `ftab`, `fvw`, `dvw`, `fmo`, `ddo`), gravadas por `saveUI()` sem serializar `S`. | Por conta (limpa em `acctSwap`). |

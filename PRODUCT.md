@@ -42,6 +42,9 @@ Apps separados (Notion, Todoist, uma planilha de gastos) não conseguem oferecer
 - **Áreas:** Início (resumo, linha do tempo, modo Companhia e cards), Hoje, Rotina, Lembretes, Agenda, Tarefas, Metas, Hábitos, Notas, Diário, Links, Etiquetas, Finanças, Aparência, Backup, Lixeira, Leituras e Personalizar menu.
   - As Finanças têm visão geral, investimentos, análises, lançamentos, orçamentos e metas, contas e recorrentes, regras e importação. O fechamento mensal limita a destinação à sobra disponível.
   - Hoje dá destaque ao próximo compromisso e às tarefas prioritárias. Em telas estreitas, o menu recolhe os atalhos excedentes em **Mais**.
+  - O planejamento distribui tarefas pela capacidade da semana com prévia. Dependências entram na revisão de Hoje e pedem retomada explícita. Hábitos podem seguir dias específicos e ter pausas programadas com histórico.
+  - Hoje reúne os registros do mês sob demanda e permite escrever uma reflexão em Notas. A retrospectiva indica os limites do histórico disponível.
+  - Tarefas, Lançamentos e Notas reaplicam filtros nomeados no navegador atual. A aba Análises guarda hipóteses de compra no navegador e recalcula a simulação na reabertura.
   - Rascunhos da captura em Tarefas e da edição em Notas ficam neste aparelho, separados por conta. Backup separa cópia, conferência e recuperação, com confirmação antes de mesclar ou restaurar.
   - Também existem busca global, paleta de comandos (Ctrl+K), desfazer/refazer e captura rápida.
 - **Cards do Início:** 5 cards ativos por padrão (`linha`, `todo`, `agenda`, `habs`, `fin`), botão **Companhia** para alternar Spotify + Clima com um clique, e mais 8 cards opcionais (Frase do dia, Produtividade, Links rápidos, Notas recentes, Revisão semanal, Histórico, Humor e Metas).

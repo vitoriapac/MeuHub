@@ -9,9 +9,9 @@ Autorização: seguir a recomendação da análise do projeto. Entregas graduais
 - [x] Adicionar estado Aguardando a tarefas com data de revisão, preservando prazo e histórico.
 - [x] Encurtar a conferência financeira com retomada do percurso.
 - [x] Avaliar revisão de notas contextual, cenários financeiros e retrospectiva mensal, após as etapas prioritárias. Ver [avaliação e regras](avaliacao-notas-cenarios-retrospectiva-2026-11-27.md).
-- [ ] Ampliar a revisão contextual: priorizar notas vencidas, mostrar mais resultados e reagendar junto à nota.
-- [ ] Guardar parâmetros de hipóteses de compra neste aparelho, com recálculo e validação ao reabrir.
-- [ ] Criar retrospectiva mensal sob demanda, com cobertura dos dados explícita e nota pessoal opcional.
+- [x] Ampliar a revisão contextual: priorizar notas vencidas, mostrar mais resultados e reagendar junto à nota.
+- [x] Guardar parâmetros de hipóteses de compra neste aparelho, com recálculo e validação ao reabrir.
+- [x] Criar retrospectiva mensal sob demanda, com cobertura dos dados explícita e nota pessoal opcional.
 
 Notificações com página fechada e extrações de módulos dependem de necessidade e escopo concretos; não são pré-requisitos das etapas acima.
 

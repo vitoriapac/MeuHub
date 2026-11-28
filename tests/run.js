@@ -925,6 +925,27 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.deepStrictEqual(r.inline,['all',true,'Edição em andamento',1]);
       assert.strictEqual(r.original,'Título original');assert.deepStrictEqual(r.saved,['Edição em andamento','a']);
     }],
+    ['arquivar tarefa ou meta encerra a edição de tarefas pausadas', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        S.view='tarefas';S.tmode='list';S.filter='all';S.pf='';
+        S.tasks=[{id:'edited',t:'Título original'},{id:'tracked',t:'Tarefa da meta',mt:'goal'}];
+        S.metas=[{id:'goal',t:'Meta de teste'}];
+        render();
+        const action=(name,id)=>$('[data-a='+name+'][data-id='+id+']');
+        action('ed','edited').click();$('#ftk-edit').elements.t.value='Título em edição';
+        action('task-archive','edited').click();
+        const archived=S.tasks[0].archived,closed=!$('#ftk-edit');
+        action('ed','tracked').click();
+        const stale=$('#ftk-edit');stale.elements.t.value='Alteração depois da pausa';
+        S.metas[0].archived=true;S.metas[0].pausedTaskIds=['tracked'];
+        stale.requestSubmit();
+        render({save:false});const pausedClosed=!$('#ftk-edit');
+        S.metas[0].archived=false;render({save:false});
+        return {archived,closed,pausedClosed,restoredClosed:!$('#ftk-edit'),titles:S.tasks.map(t=>t.t)};
+      })()`);
+      assert.deepStrictEqual(result,{archived:true,closed:true,pausedClosed:true,restoredClosed:true,titles:['Título original','Tarefa da meta']});
+    }],
     ['consultas favoritas no extrato reaplicam conta, tipo, categoria, etiqueta, conferência e busca sem corte oculto', async () => {
       await fresh();await login('A');
       const r=await ev(`(()=>{
@@ -2591,9 +2612,15 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
           const data=JSON.parse(JSON.stringify(pick())),resumed=data.habits[0],validate=validBackup(data);
           const invalidData=structuredClone(data);invalidData.habits[0].habitChanges.find(x=>x.kind==='pause').end='2026-11-31';
           const invalidBackup=!validBackup(invalidData),grid=$('.habit-days');
-          return {draft,earlier,invalid,preserved,history:history.innerText,validate,invalidBackup,logs:resumed.log,fit:grid.scrollWidth<=grid.clientWidth&&document.documentElement.scrollWidth<=innerWidth};
+          const fits=()=>grid.scrollWidth<=grid.clientWidth&&document.documentElement.scrollWidth<=innerWidth;
+          const rows=()=>new Set([...grid.children].map(cell=>cell.getBoundingClientRect().top)).size;
+          const fit=fits()&&rows()===1&&grid.children.length===7;
+          document.documentElement.style.fontSize='200%';
+          const reflow=fits()&&rows()>1;
+          document.documentElement.style.fontSize='';
+          return {draft,earlier,invalid,preserved,history:history.innerText,validate,invalidBackup,logs:resumed.log,fit,reflow};
         }finally{today=previous;T=old}})()`);
-        assert.ok(r);for(const k of ['draft','earlier','invalid','preserved','validate','invalidBackup','fit'])assert.ok(r[k],k);
+        assert.ok(r);for(const k of ['draft','earlier','invalid','preserved','validate','invalidBackup','fit','reflow'])assert.ok(r[k],k);
         assert.match(r.history,/18\/11\/2026 a 19\/11\/2026/);assert.strictEqual(r.logs['2026-11-18'],1);
       }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
@@ -2847,7 +2874,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         S.view='hoje';S.revprefs={};S.notes=[];
         S.tasks=[{id:'t',t:'Arquivada',done:true,archived:true,dd:'2024-02-01'},{id:'s',t:'Sem data',done:true},{id:'f',t:'Futura',done:true,dd:'2024-02-29'}];
         S.habits=[{id:'h',n:'Ler',perWeek:6,log:{'2024-02-01':true,'2024-02-05':0,'2024-02-15':1,'2024-02-16':true}}];
-        S.reads=[{id:'l',t:'Lida',k:'livro',st:'f',df:'2024-02-14'},{id:'n',t:'Data antiga desconhecida',k:'livro',st:'f'},{id:'s',t:'Série',k:'série',st:'a',df:'2024-02-01'}];
+        S.reads=[{id:'l',t:'Lida',k:'livro',st:'f',df:'2024-02-14'},{id:'m',t:'Filme visto',k:'filme',st:'f',df:'2024-02-13'},{id:'n',t:'Data antiga desconhecida',k:'livro',st:'f'},{id:'s',t:'Série',k:'série',st:'a',df:'2024-02-01'}];
         S.projects=[{id:'p',t:'Concluído',status:'done',archived:true,completedOn:'2024-02-10',end:'2024-01-01',refs:[]},{id:'z',t:'Projeto antigo',status:'done',end:'2024-02-01',refs:[]}];
         S.fin.tx=[{id:'remaining',d:'2022-12-02',k:'out',v:12,t:'Lançamento carregado'}];
         S.fin.archives=[{year:2023,count:8},{year:2022,count:5}];S.diaArchives=[{year:2023,count:4}];
@@ -2865,10 +2892,11 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
           sources:[...panel.querySelectorAll('.stat [data-v]')].map(x=>x.dataset.v),
           archived:pickMonth('2023-12'),partialArchive:pickMonth('2022-12'),future:pickMonth('2024-03'),after:pickJSON(),max:input.max};
       })()`);
-      assert.deepStrictEqual(result.counts,['1','2','1','1']);
+      assert.deepStrictEqual(result.counts,['1','2','2','1']);
       assert.deepStrictEqual(result.sources,['tarefas','habitos','leituras','projetos']);
       assert.match(result.current,/mês em andamento.*15\/02\/2024/i);
-      assert.match(result.current,/sem data válida.*1 tarefa.*1 leitura.*1 projeto/i);
+      assert.match(result.current,/Leituras e mídias concluídas/i);
+      assert.match(result.current,/sem data válida.*1 tarefa.*1 item de leituras e mídias.*1 projeto/i);
       assert.match(result.current,/sem receitas ou despesas registradas/i);
       assert.match(result.archived,/nenhuma atividade registrada/i);
       assert.match(result.archived,/ano financeiro de 2023.*arquivado.*indisponíveis/i);
@@ -2954,16 +2982,43 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         S.notes=S.notes.filter(n=>n.id!==id);
         action().click();
         const replacement=S.notes.find(n=>n.retrospectiveMonth==='2024-02');
-        return {explicit,prefPreserved,masked,failed,titleFocused,clean,recovered,reused,correctMonth,invalidMonth,
+        const result={explicit,prefPreserved,masked,failed,titleFocused,clean,recovered,reused,correctMonth,invalidMonth,
           recreated:replacement.id!==id&&editor().dataset.noteEdit===replacement.id,view:S.view,
           independent:readLocalDraft(noteEditKey('separate')).changes.t.value,todayDraft:$('#fhj [name=t]').value,
           projectDraft:$('[data-project-review] input[type=date]').value};
+        choose('2024-01');$('.nav[data-v=notas]').click();
+        return {...result,stayedClosed:!editor()};
       })()`);
-      for(const key of ['explicit','prefPreserved','masked','failed','titleFocused','clean','recovered','reused','correctMonth','invalidMonth','recreated'])assert.ok(result[key],key);
+      for(const key of ['explicit','prefPreserved','masked','failed','titleFocused','clean','stayedClosed','recovered','reused','correctMonth','invalidMonth','recreated'])assert.ok(result[key],key);
       assert.strictEqual(result.view,'hoje');
       assert.strictEqual(result.independent,'Rascunho de outra nota');
       assert.strictEqual(result.todayDraft,'Rascunho em Hoje');
       assert.strictEqual(result.projectDraft,'2024-02-24');
+    }],
+    ['retrospectiva mensal ensina a preencher o seletor textual', async () => {
+      await fresh();await login('A');
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:780,deviceScaleFactor:1,mobile:true});
+      try{
+        const result=await ev(`(()=>{
+          today=new Date(2024,1,15,12);T=ds(today);S.view='hoje';render({save:false});
+          const panel=$('#monthly-review'),input=$('#monthly-review-month');panel.open=true;refreshMonthlyReview(panel);
+          const hint=()=>document.getElementById(input.getAttribute('aria-describedby'));
+          const nativeHidden=!hint()||hint().hidden;
+          input.type='text';refreshMonthlyReview(panel);
+          const format=hint()?.textContent||'',visible=hint()?.getClientRects().length>0;
+          const change=value=>{input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}))};
+          change('01/2024');const error=$('#toast').textContent,reset=input.value;
+          change('2024-01');const valid=$('[data-monthly-period]').textContent;
+          document.documentElement.style.fontSize='200%';
+          const cards=[...panel.querySelectorAll('.stat')].map(card=>card.getBoundingClientRect().top);
+          const reflow=cards.length===4&&new Set(cards).size===4&&document.documentElement.scrollWidth<=innerWidth;
+          document.documentElement.style.fontSize='';
+          return {nativeHidden,format,visible,error,reset,valid,reflow};
+        })()`);
+        assert.ok(result.nativeHidden&&result.visible&&result.reflow);
+        assert.match(result.format,/AAAA-MM/);assert.match(result.error,/AAAA-MM/);
+        assert.strictEqual(result.reset,'2024-02');assert.match(result.valid,/01\/01\/2024.*31\/01\/2024/);
+      }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
     ['notas relacionadas mostram motivo e excluem notas sem conexão', async () => {
       await fresh(); await login('A');
