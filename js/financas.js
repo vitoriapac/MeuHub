@@ -840,7 +840,7 @@ document.addEventListener('change',async e=>{
  if(i.dataset.fac!==undefined){ANALYSIS_CUT='';S.fac=i.value;TXBULKDEL=false;render();return}
  if(i.dataset.fcat!==undefined){ANALYSIS_CUT='';S.fcat=i.value;TXBULKDEL=false;render();return}
  if(invHandleChange(i)){renderKeepDraft();return}
- if(i.name==='k'&&i.form&&i.form.id==='ffin'){i.form.classList.remove('kout','kin','ktr');i.form.classList.add('k'+i.value)}
+ if(i.name==='k'&&i.form?.id==='ffin')syncTransactionFormKind(i.form);
  if(i.name==='ty'&&i.form&&i.form.id==='facc')i.form.classList.toggle('facard',i.value==='card');
 });
 document.addEventListener('input',e=>{const i=e.target;if(i.form?.dataset.partAdjust||i.form?.dataset.partRefund)previewPart(i.form);if(i.form?.dataset.recSchedule)previewRecurring(i.form);if(i.form?.id==='fin-installment'&&['v','pc','d'].includes(i.name))previewInstallment(i.form);if(i&&i.id==='fq'){FQ=i.value;TXBULKDEL=false;const el=$('#txlist');if(el)el.innerHTML=txListHtml(monthTransactions(ds(financeMonthDate()).slice(0,7)))}if(i&&i.name==='v'&&i.form&&i.form.id==='fbud'){const el=i.form.querySelector('[data-budget-preview]'),v=num(i.value);if(el)el.textContent=i.value.trim()?(Number.isFinite(v)&&v>0?'Valor interpretado: '+BRL(v):'Informe um valor maior que zero.'):''}if(i&&i.form&&i.form.dataset.accEdit&&['close','due'].includes(i.name))accountImpact(i.form)});
@@ -1391,6 +1391,10 @@ function summaryPanel(){
  const fut=F.tx.filter(t=>t.k==='out'&&t.d>T&&t.d<=ds(add(today,30))).reduce((a,t)=>a+t.v,0);if(fut>0)L.push(`Nos próximos 30 dias já há ${BRL(fut)} comprometidos em parcelas e lançamentos agendados.`);
  if(cur){const sv=S.flm;S.flm='res';const lc=lineChart();S.flm=sv;L.push(`Você gasta em média ${BRL(c.out/dd)} por dia${lc.proj?`; no ritmo atual, o mês deve fechar com um resultado de ${BRL(lc.end)}`:''}.`)}
  return `<div class="panel c4 hero"><h2>Resumo de ${mn}</h2>${L.map(s=>`<p style="margin:0 0 var(--space-2)">${esc(s)}</p>`).join('')}</div>`}
+function syncTransactionFormKind(form){
+ form.classList.remove('kout','kin','ktr');
+ form.classList.add('k'+form.elements.k.value);
+}
 function trValid(f){if(!f||f.id!=='ffin')return;const to=f.querySelector('[name=to]'),ac=f.querySelector('[name=ac]');if(!to||!ac)return;to.setCustomValidity(f.classList.contains('ktr')?(S.fin.acc.length<2?'Cadastre uma segunda conta em "Contas e recorrentes" para fazer transferências':ac.value===to.value?'Escolha uma conta de destino diferente da origem':''):'')}
 document.addEventListener('change',e=>{const i=e.target;if(i&&i.form&&i.form.id==='ffin'&&(i.name==='k'||i.name==='ac'||i.name==='to'))trValid(i.form)});
 

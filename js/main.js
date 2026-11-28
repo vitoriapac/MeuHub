@@ -218,7 +218,7 @@ document.addEventListener('invalid',e=>{
  if(details){let d=details;while(d){if(d.tagName==='DETAILS')d.open=true;d=d.parentElement}}
 },true);
 function taskEditTrigger(id){
- return [...document.querySelectorAll('[data-a="ed"][data-t="tk"]')].find(b=>b.dataset.id===id)?.closest('details')?.querySelector('summary');
+ return [...document.querySelectorAll('[data-a="ed"][data-t="tk"]')].find(b=>b.dataset.id===id)?.closest('details')?.querySelector('summary')||$('#task-filters > summary');
 }
 function submitTask(form,editing){
  const data=new FormData(form),v=Object.fromEntries(data),e=editing?cur('tk','tasks'):null;
@@ -514,6 +514,8 @@ function renderKeepDraft(opts,submittedForm){
   if(f.dataset.projectEdit)updateProjectDateFields(f);
   if(d.financeOptions){
    const {advanced,applySame}=d.financeOptions;
+   syncTransactionFormKind(f);
+   trValid(f);
    if(f.classList.contains('advo')!==advanced)f.querySelector('[data-a=adv]')?.click();
    if(f.elements.applySame&&applySame!==undefined)f.elements.applySame.checked=applySame;
   }
@@ -865,9 +867,9 @@ const CLICK_EARLY={
  pgmore:(b,id)=>{
   const shown=pgN(id,+b.dataset.d),context=b.closest('[data-context-notes]');
   PG[id]=shown+ +b.dataset.d;
-  if(!context){render({save:false});return}
+  if(!context&&id!=='tk'){render({save:false});return}
   renderKeepDraft({save:false});
-  document.getElementById(context.id)?.querySelectorAll('[data-a=context-note-open]')[shown]?.focus();
+  if(context)document.getElementById(context.id)?.querySelectorAll('[data-a=context-note-open]')[shown]?.focus();
  },
  'context-note-open':(b,id)=>{
   const context=b.closest('[data-context-notes]'),item=lkItem(id);

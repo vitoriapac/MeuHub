@@ -898,6 +898,33 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       await ev('fbLogout()');await waitFor('!FB.on','sair da conta A');await login('B');assert.strictEqual(await localTitle(),'');
       await ev('fbLogout()');await waitFor('!FB.on','sair da conta B');await login('A');assert.strictEqual(await localTitle(),'Reforma pendente');
     }],
+    ['consultas favoritas de tarefas preservam a edição fora do filtro e da primeira página', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{
+        S.view='tarefas';S.tmode='list';S.filter='all';S.pf='';
+        S.tasks=[...Array.from({length:60},(_,i)=>({id:'task-'+i,t:'Tarefa '+i})),{id:'edited',t:'Título original'},{id:'done',t:'Concluída',done:true,dd:T}];
+        render({save:false});$('#task-filters').open=true;
+        function favorite(filter,name){
+          $('[data-a=filter][data-id='+filter+']').click();
+          const form=$('#favorite-create-tarefas');form.elements.name.value=name;form.requestSubmit();
+          return [...document.querySelectorAll('.favorite-query-item')].find(row=>row.querySelector('strong').textContent===name).querySelector('[data-a=favorite-query-apply]').dataset.id;
+        }
+        const done=favorite('done','Concluídas'),all=favorite('all','Todas');
+        const apply=id=>$('[data-a=favorite-query-apply][data-id="'+id+'"]').click();
+        $('[data-a=pgmore][data-id=tk]').click();$('[data-a=ed][data-t=tk][data-id=edited]').click();
+        const draft=$('#ftk-edit');draft.elements.t.value='Edição em andamento';draft.elements.p.value='a';
+        const edit=()=>[S.filter,!!$('[data-lid="tk:edited"]'),$('#ftk-edit')?.elements.t.value||'',document.querySelectorAll('#ftk-edit').length];
+        apply(done);const filtered=edit();
+        apply(all);const paginated=edit();
+        $('[data-a=pgmore][data-id=tk]').click();const inline=edit();
+        const original=S.tasks.find(t=>t.id==='edited').t;$('#ftk-edit')?.requestSubmit();
+        const saved=S.tasks.find(t=>t.id==='edited');return {filtered,paginated,inline,original,saved:[saved.t,saved.p]};
+      })()`);
+      assert.deepStrictEqual(r.filtered,['done',false,'Edição em andamento',1]);
+      assert.deepStrictEqual(r.paginated,['all',false,'Edição em andamento',1]);
+      assert.deepStrictEqual(r.inline,['all',true,'Edição em andamento',1]);
+      assert.strictEqual(r.original,'Título original');assert.deepStrictEqual(r.saved,['Edição em andamento','a']);
+    }],
     ['consultas favoritas no extrato reaplicam conta, tipo, categoria, etiqueta, conferência e busca sem corte oculto', async () => {
       await fresh();await login('A');
       const r=await ev(`(()=>{
@@ -913,9 +940,14 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         const form=$('#favorite-create-lanc');form.elements.name.value='Moradia a conferir';form.requestSubmit();
         const [saved]=JSON.parse(localStorage.getItem(localDraftKey('favorite-queries','lanc')));
         S.fmo=1;S.fac='';S.fkd='';S.fcat='';FTAG='';FRECON='';FQ='';render({save:false});
-        $('#tx-new').open=true;$('#ffin [data-a=adv]').click();$('#ffin [name=t]').value='Compra em andamento';
+        $('#tx-new').open=true;$('#ffin [data-a=adv]').click();$('#ffin [name=t]').value='Transferência em andamento';
+        change('#ffin [name=k]','tr');change('#ffin [name=ac]','a');change('#ffin [name=to]','b');
         $('[data-a=favorite-query-apply]').click();
         const nextScope=[S.fmo,S.fvw,ANALYSIS_CUT,$('[data-fin-tag]').value,$('#ffin [name=t]').value,$('#ffin').classList.contains('advo'),document.querySelectorAll('[data-tx-row]').length];
+        const transfer=$('#ffin'),destination=transfer.elements.to;
+        const draft=[transfer.elements.k.value,destination.value,destination.getClientRects().length>0,destination.disabled,transfer.elements.pc.getClientRects().length===0];
+        change('#ffin [name=to]','a');$('[data-a=favorite-query-apply]').click();
+        const invalid=$('#ffin [name=to]').validationMessage;
         S.fmo=0;ANALYSIS_CUT=current+'-05';render({save:false});$('[data-a=favorite-query-apply]').click();
         const visible=[...document.querySelectorAll('[data-tx-row]')].map(row=>row.dataset.txRow);
         $('[data-a=edtx][data-id=original]').click();$('#ffin [name=applySame]').checked=true;
@@ -927,10 +959,11 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         $('[data-a=favorite-query-apply]').click();const noTag=$('[data-favorite-query-status]').textContent;
         const key=localDraftKey('favorite-queries','lanc');localStorage.setItem(key,JSON.stringify([{...saved,filters:{...saved.filters,category:'Removida'}}]));
         $('[data-a=favorite-query-apply]').click();const noCategory=$('[data-favorite-query-status]').textContent;
-        return {saved,nextScope,visible,editDraft,noAccount,noTag,noCategory};
+        return {saved,nextScope,draft,invalid,visible,editDraft,noAccount,noTag,noCategory};
       })()`);
       assert.deepStrictEqual(r.saved.filters,{account:'a',kind:'out',category:'Moradia',tag:'casa',reconcile:'pending',search:'reservada'});
-      assert.deepStrictEqual(r.nextScope,[1,'mes','','casa','Compra em andamento',true,0]);
+      assert.deepStrictEqual(r.nextScope,[1,'mes','','casa','Transferência em andamento',true,0]);
+      assert.deepStrictEqual(r.draft,['tr','b',true,false,true]);assert.match(r.invalid,/destino diferente da origem/);
       assert.deepStrictEqual(r.visible,['original']);assert.ok(r.editDraft);assert.match(r.noAccount[0],/conta ou o cartão salvo não está mais disponível/);
       assert.deepStrictEqual(r.noAccount.slice(1),['b','in','outro']);assert.match(r.noTag,/etiqueta salva não está mais disponível/);assert.match(r.noCategory,/categoria salva não está mais disponível/);
     }],
