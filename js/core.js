@@ -578,6 +578,72 @@ function revCard(){
  ${prefs.tasks!==false?`<p class="empty" style="margin:var(--space-1) 0">Pendentes agora: ${remaining.slice(0,4).map(t=>esc(t.t)).join('; ')||'nenhuma'}${remaining.length>4?' e mais '+(remaining.length-4):''}. <button class="pill" data-v="hoje">Organizar em Hoje</button></p>`:''}
  ${reviewGuide(a)}<label class="lb">O que aprendi<textarea class="in ta" data-rv="l" data-wk="${a}">${esc(r.l||'')}</textarea></label> <fieldset class="bar" style="border:0;padding:0"><legend>Exibir no resumo</legend>${[['tasks','Tarefas'],['habits','Hábitos'],['finance','Finanças']].map(([k,label])=>`<label><input type="checkbox" data-revshow="${k}" ${prefs[k]!==false?'checked':''}> ${label}</label>`).join('')}</fieldset></div>`;
 }
+function monthlyReviewMonthValid(month){
+ return typeof month==='string'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(month)&&projectDate(month+'-01');
+}
+function monthlyReviewData(month,through=T){
+ if(!monthlyReviewMonthValid(month)||month>through.slice(0,7))return null;
+ const start=month+'-01',lastDate=new Date(start+'T12:00');
+ lastDate.setMonth(lastDate.getMonth()+1,0);
+ const last=ds(lastDate),partial=month===through.slice(0,7),end=partial?through:last;
+ const counts={tasks:0,habits:0,reads:0,projects:0},undated={tasks:0,reads:0,projects:0};
+ const count=(key,date)=>{
+  if(!date||!projectDate(date))undated[key]++;
+  else if(date>=start&&date<=end)counts[key]++;
+ };
+ S.tasks.forEach(t=>{if(t.done)count('tasks',t.dd)});
+ (S.reads||[]).forEach(r=>{if(r.st==='f')count('reads',r.df)});
+ (S.projects||[]).forEach(p=>{if(p.status==='done')count('projects',p.completedOn)});
+ for(const h of S.habits){
+  for(const [date,marked] of Object.entries(h.log||{})){
+   if(marked&&date>=start&&date<=end&&projectDate(date))counts.habits++;
+  }
+ }
+ return {start,end,last,partial,counts,undated};
+}
+function monthlyReviewFinances({start,end,last}){
+ if(S.revprefs?.finance===false)return '';
+ const year=start.slice(0,4),archived=(S.fin.archives||[]).some(a=>String(a.year)===year);
+ const entries=(S.fin.tx||[]).filter(t=>(t.k==='in'||t.k==='out')&&t.d>=start&&t.d<=last);
+ const recorded=entries.filter(t=>t.d<=end),scheduled=entries.filter(t=>t.d>end);
+ const totals=list=>{
+  const {inc,out}=sumAbated(list);
+  return `<div class="item"><span class="t">Receitas registradas</span><strong>${list.some(t=>t.k==='in')?BRL(inc):'Sem registros'}</strong></div>
+  <div class="item"><span class="t">Despesas registradas</span><strong>${list.some(t=>t.k==='out')?BRL(out):'Sem registros'}</strong></div>`;
+ };
+ const offset=(+year-today.getFullYear())*12+Number(start.slice(5,7))-1-today.getMonth();
+ return `<section aria-labelledby="monthly-finance-title"><h3 id="monthly-finance-title">Finanças</h3>
+ ${archived?`<p class="empty">O ano financeiro de ${year} está arquivado. ${entries.length?'Cobertura parcial com os lançamentos carregados.':'Totais do período indisponíveis.'}</p>`:''}
+ ${recorded.length?totals(recorded):archived&&!entries.length?'':'<p class="empty">Sem receitas ou despesas registradas até o fim do período exibido.</p>'}
+ ${scheduled.length?`<h4>Lançamentos cadastrados após hoje</h4>${totals(scheduled)}`:''}
+ <div class="bar"><button class="pill" data-a="sgo" data-view="financas" data-tab="lanc" data-fmo="${offset}">Abrir Finanças</button></div></section>`;
+}
+const monthlyReviewNote=month=>S.notes.find(n=>n.kind!=='shopping'&&n.retrospectiveMonth===month);
+function monthlyReviewBody(month,editKey){
+ const period=monthlyReviewData(month);
+ if(!period)return '';
+ const {start,end,partial,counts,undated}=period,year=month.slice(0,4);
+ const stats=[['tasks','Tarefas concluídas','tarefas','Tarefas','p'],['habits','Registros de hábitos','habitos','Hábitos','b'],
+  ['reads','Leituras concluídas','leituras','Leituras','y'],['projects','Projetos concluídos','projetos','Projetos','g']];
+ const missing=[[undated.tasks,'tarefa','tarefas'],[undated.reads,'leitura','leituras'],[undated.projects,'projeto','projetos']]
+  .filter(([count])=>count).map(([count,singular,plural])=>count+' '+(count===1?singular:plural));
+ const note=monthlyReviewNote(month);
+ return `<p data-monthly-period>${partial?'Mês em andamento · ':''}${dtBR(start)} a ${dtBR(end)}</p>
+ ${Object.values(counts).some(Boolean)?'':'<p class="empty">Nenhuma atividade registrada para este período.</p>'}
+ <div class="rv4">${stats.map(([key,label,view,source,color])=>`<div class="stat c-${color}"><span>${label}</span><strong>${counts[key]}</strong><button class="pill" data-v="${view}">${source}</button></div>`).join('')}</div>
+ ${monthlyReviewFinances(period)}
+ <section aria-labelledby="monthly-coverage-title"><h3 id="monthly-coverage-title">Cobertura dos registros</h3>
+ <p class="empty">Inclui tarefas e projetos arquivados que continuam disponíveis. Dados excluídos ou que estão em arquivos separados ficam fora do resumo. Hábitos contam por marcação.</p>
+ <p class="empty">Conclusões sem data válida ficam fora da contagem de todos os meses${missing.length?': '+missing.join(', '):''}. Para projetos, vale a data em que foram concluídos.</p>
+ ${(S.diaArchives||[]).some(a=>String(a.year)===year)?`<p class="empty">O Diário de ${year} está arquivado. <button class="pill" data-v="diario">Abrir Diário</button></p>`:''}
+ </section>
+ ${note&&editKey&&noteEditKey(note.id)===editKey&&editKey===NOTE_EDIT?readingNote(note):`<div class="bar"><button class="pill" data-a="monthly-review-note" data-id="${month}">${note?'Editar nota deste mês':'Criar nota sobre este mês'}</button></div>`}`;
+}
+function monthlyReviewPanel(){
+ return `<details id="monthly-review" style="margin-top:var(--space-3)"><summary>Retrospectiva mensal</summary>
+ <div class="panel"><div class="bar"><label class="lb capture-label">Mês da retrospectiva<input class="in" id="monthly-review-month" type="month" max="${T.slice(0,7)}" value="${T.slice(0,7)}"></label></div>
+ <div data-monthly-results></div></div></details>`;
+}
 function histCard(){
  const N=S.hw||8,dow=(today.getDay()+6)%7,m0=add(today,-dow-(N-1)*7),cnt={};
  S.tasks.forEach(t=>{if(t.done&&t.dd)cnt[t.dd]=(cnt[t.dd]||0)+1});
@@ -895,7 +961,7 @@ function hoje(){
  <section class="panel" id="today-tasks" aria-labelledby="today-tasks-heading"><h2 id="today-tasks-heading">Tarefas do dia</h2>${replanPanel()}<form class="bar" id="fhj"><label class="lb capture-label grow">Tarefa para hoje<input class="in grow" name="t" placeholder="Adicionar ao dia" required></label><button class="pill dark">Planejar</button></form>${laterOverdue.length?`<h3 class="gh late">Atrasadas</h3>${laterOverdue.slice(0,pgN('hod',15)).map(projectRow).join('')}${pgMore('hod',laterOverdue.length,15)}`:''}${laterPlanned.length?`<h3 class="gh">Para hoje</h3>${laterPlanned.map(projectRow).join('')}`:''}${dn.length?`<h3 class="gh">Concluídas hoje</h3>${dn.map(t=>hItem(t)).join('')}`:''}${tot?'':emp('tk','Nada planejado ainda. Adicione tarefas ao seu dia.','','')}${sug.length?`<h3 class="gh">Sugestões</h3>${sug.map(t=>`<div class="item"><div class="t">${esc(t.t)}<small>${tkMeta(t)}</small></div><button class="pill" data-a="plan" data-id="${t.id}">+ hoje</button><button class="x" data-a="hide-suggestion" data-id="${t.id}" aria-label="Dispensar sugestão ${esc(t.t)}">×</button></div>`).join('')}`:candidates.length?'<p class="empty">Sem espaço para novas sugestões hoje. Revise sua capacidade e agenda.</p>':''}</section>
  ${projectPanel}${waitingPanel(true)}<div class="panel"><h2>Hábitos de hoje</h2>${S.habits.map(h=>`<div class="item"><input type="checkbox" class="chk" data-a="htog" data-id="${h.id}" data-d="${T}" ${h.log[T]?'checked':''} aria-label="${esc(h.n)}"><div class="t">${esc(h.n)}<small>${habitInfo(h)}</small></div></div>`).join('')||emp('hb','Nenhum hábito cadastrado.','Criar hábito','data-v="habitos"')}</div>
  ${duesPanel()}<div class="panel wide"><h2>Como você está</h2><div class="two"><div><div class="lb" style="margin-top:0">Humor</div>${moodBtns(T,'m')}</div><div><div class="lb" style="margin-top:0">Energia</div>${moodBtns(T,'e')}</div></div></div>
- </div>${inboxPanel()}<details id="weekly-review" style="margin-top:var(--space-3)"><summary>Revisão semanal</summary>${revCard()}</details>`;
+ </div>${inboxPanel()}<details id="weekly-review" style="margin-top:var(--space-3)"><summary>Revisão semanal</summary>${revCard()}</details>${monthlyReviewPanel()}`;
 }
 const mDays=d=>Math.round((new Date(d+'T00:00')-new Date(T+'T00:00'))/864e5);
 const linked=g=>S.tasks.filter(t=>t.mt===g.id);

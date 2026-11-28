@@ -104,7 +104,7 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args) })',
     ctx
   );
 }
@@ -115,6 +115,35 @@ test('core: esc, ds, fmt e normTags básicos', () => {
   assert.equal(app.esc('<script>"a"&\'b\'</script>'), '&lt;script&gt;&quot;a&quot;&amp;&#39;b&#39;&lt;/script&gt;');
   assert.equal(app.ds(new Date(2026, 10, 5)), '2026-11-05');
   assert.equal(app.fmt('2026-11-05'), '05 nov');
+});
+
+test('retrospectiva mensal considera conclusões datadas e hábitos realizados até o dia local', () => {
+  const { S, monthlyReviewData } = createAppSandbox();
+  S.tasks = [
+    { done: true, dd: '2024-01-31' }, { done: true, dd: '2024-02-01', archived: true },
+    { done: true, dd: '2024-02-29' }, { done: true, dd: '2024-02-30' }, { done: true },
+    { done: false, dd: '2024-02-01' }
+  ];
+  S.reads = [{ st: 'f', df: '2024-02-15' }, { st: 'f' }, { st: 'a', df: '2024-02-02' }];
+  S.projects = [
+    { status: 'done', completedOn: '2024-02-01', end: '2024-01-01', archived: true },
+    { status: 'done', end: '2024-02-04' }, { status: 'active', completedOn: '2024-02-05' }
+  ];
+  S.habits = [{ perWeek: 6, log: { '2024-02-01': true, '2024-02-02': false, '2024-02-03': 1, '2024-02-29': true, '2024-03-01': true } }];
+  const partial = monthlyReviewData('2024-02', '2024-02-03');
+  assert.deepEqual(JSON.parse(JSON.stringify(partial.counts)), { tasks: 1, habits: 2, reads: 0, projects: 1 });
+  assert.deepEqual(JSON.parse(JSON.stringify(partial.undated)), { tasks: 2, reads: 1, projects: 1 });
+  assert.equal(partial.end, '2024-02-03');
+  const leap = monthlyReviewData('2024-02', '2024-03-01');
+  assert.equal(leap.end, '2024-02-29');
+  assert.equal(leap.counts.tasks, 2);
+  assert.equal(leap.counts.habits, 3);
+  assert.equal(leap.counts.reads, 1);
+  assert.equal(monthlyReviewData('2025-02', '2025-03-01').end, '2025-02-28');
+  assert.equal(monthlyReviewData('2024-12', '2025-01-01').end, '2024-12-31');
+  assert.equal(monthlyReviewData('2025-01', '2025-01-01').end, '2025-01-01');
+  assert.equal(monthlyReviewData('2025-02', '2025-01-01'), null);
+  assert.equal(monthlyReviewData('2024-13', '2025-01-01'), null);
 });
 
 test('sync: chunks não divide par surrogate de emoji ao meio', () => {

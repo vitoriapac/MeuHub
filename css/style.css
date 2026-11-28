@@ -390,6 +390,7 @@ form:has(>.capture-label){align-items:end}
 [data-gdep]{width:140px!important}
 .tgc{background:var(--tag-bg);color:#161616;border:0;cursor:pointer;font:inherit;font-size:var(--type-small);padding:var(--space-1) var(--space-2)}
 .rv4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--space-3)}
+#monthly-review .stat .pill{padding-inline:var(--space-2)}
 @media (max-width:860px){.rv4{grid-template-columns:repeat(2,1fr)}}
 .syn{pointer-events:none;font-size:var(--type-small);opacity:.85;cursor:default}
 .fs{width:100%;height:auto;display:block}.fs text{fill:var(--mute);font-size:11px;font-family:inherit}

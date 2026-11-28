@@ -163,9 +163,33 @@ function applyPreparedBackup(){
  reportBackup((merge?'Backup mesclado com os dados deste aparelho.':'Backup restaurado.')+(wasCorrupt?'':' A versão anterior foi guardada em Versões automáticas.'));
 }
 
-let NOTE_EDIT='';
+let NOTE_EDIT='',monthlyReviewSelection=null,monthlyReviewNoteEdit='';
 const noteEditKey=id=>localDraftKey('note-edit',id);
 const noteFields=n=>({t:n.t||'',b:rich(n.b),f:n.f||'',g:n.g||''});
+function monthlyReviewSelectedMonth(){
+ const current=T.slice(0,7);
+ return monthlyReviewSelection&&monthlyReviewSelection.owner===SY.uid&&monthlyReviewSelection.month<=current?monthlyReviewSelection.month:current;
+}
+function refreshMonthlyReview(details){
+ if(!details?.open)return;
+ const month=monthlyReviewSelectedMonth();
+ details.querySelector('#monthly-review-month').value=month;
+ details.querySelector('[data-monthly-results]').innerHTML=monthlyReviewBody(month,monthlyReviewNoteEdit);
+}
+function openMonthlyReviewNote(button,month){
+ const details=button.closest('#monthly-review[open]');
+ if(!details||month!==monthlyReviewSelectedMonth())return;
+ let note=monthlyReviewNote(month);
+ if(!note){
+  const label=new Date(month+'-01T12:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'});
+  const previous=S.notes;
+  note={id:uid(),t:'Retrospectiva de '+label,b:'',f:'',g:'',c:COL[previous.length%4],updatedAt:Date.now(),retrospectiveMonth:month};
+  S.notes=[note,...previous];
+  if(!save()){S.notes=previous;toast('Não foi possível criar a nota deste mês.');return}
+ }
+ NOTE_EDIT=monthlyReviewNoteEdit=noteEditKey(note.id);
+ refreshMonthlyReview(details);focusNoteEditor();
+}
 function noteEditor(n){
  const key=noteEditKey(n.id),draft=readLocalDraft(key)?.changes,current=noteFields(n),base={...current},value={...current};
  for(const name of Object.keys(current)){
@@ -196,7 +220,13 @@ function noteEditButton(id){
 }
 function closeNoteEditor(id,discard=false){
  if(discard)writeLocalDraft(noteEditKey(id),null);
- NOTE_EDIT='';render({save:false});noteEditButton(id)?.focus({preventScroll:true});
+ NOTE_EDIT='';
+ const monthly=$('#monthly-review[open]');
+ if(monthly?.querySelector('[data-note-edit]')){
+  monthlyReviewNoteEdit='';refreshMonthlyReview(monthly);
+  monthly.querySelector('[data-a="monthly-review-note"]')?.focus({preventScroll:true});return;
+ }
+ render({save:false});noteEditButton(id)?.focus({preventScroll:true});
 }
 function submitNoteEditor(form,asCopy=false){
  const id=form.dataset.noteEdit,n=S.notes.find(x=>x.id===id&&x.kind!=='shopping');
@@ -209,7 +239,7 @@ function submitNoteEditor(form,asCopy=false){
  const values=Object.fromEntries(Object.entries(changes).map(([name,field])=>[name,field.value]));
  const previous=S.notes;
  const saved={...n,...(asCopy?JSON.parse(form.dataset.noteBase):{}),...values,updatedAt:Date.now()};
- if(asCopy){Object.assign(saved,{id:uid(),t:(saved.t||'Nota sem título')+' (cópia)',pin:false,archived:false,revisit:false,reviewDate:'',c:n?.c||'p'});S.notes=[saved,...previous]}
+ if(asCopy){Object.assign(saved,{id:uid(),t:(saved.t||'Nota sem título')+' (cópia)',pin:false,archived:false,revisit:false,reviewDate:'',c:n?.c||'p'});delete saved.retrospectiveMonth;S.notes=[saved,...previous]}
  else S.notes=previous.map(note=>note===n?saved:note);
  if(!save()){S.notes=previous;captureNoteDraft(form);status.textContent='Não foi possível salvar a nota. Sua edição continua aberta.';return}
  writeLocalDraft(noteEditKey(id),null);closeNoteEditor(saved.id);
@@ -330,6 +360,7 @@ function render(opts){
  if(S.view==='notas'&&!Q)restoreNoteDrafts();
  if(S.view==='tarefas'&&!Q)restoreTaskDraft(taskOptionsOpen);
  openDetailsIds.forEach(id=>{const d=document.getElementById(id);if(d&&d.tagName==='DETAILS')d.open=true});
+ refreshMonthlyReview($('#monthly-review'));
  if(reviewOpen&&$('#weekly-review'))$('#weekly-review').open=true;
  if(guideOpen&&$('[data-review-guide]'))$('[data-review-guide]').open=true;
  if(noteFiltersOpen&&$('[data-note-filters]'))$('[data-note-filters]').open=true;
@@ -350,6 +381,10 @@ function render(opts){
 }
 document.addEventListener('toggle',e=>{
  const details=e.target;
+ if(details.id==='monthly-review'){
+  if(details.isConnected&&details.open&&!details.querySelector('[data-monthly-period]'))refreshMonthlyReview(details);
+  return;
+ }
  if(!contextReviewChanged||!details.isConnected||!details.open||!details.matches('[data-context-notes]'))return;
  const focused=document.activeElement===details.querySelector('summary');
  renderKeepDraft({save:false});
@@ -493,6 +528,7 @@ const CLICK_EARLY={
  more:()=>{$('#mobile-sync').textContent=$('#syn').innerText;$('#mobile-menu').showModal()},
  'close-mobile-menu':()=>$('#mobile-menu').close(),
  'dismiss-digest':()=>dismissDailySummary(),
+ 'monthly-review-note':openMonthlyReviewNote,
  'note-edit':(b,id)=>{NOTE_EDIT=noteEditKey(id);renderKeepDraft({save:false});focusNoteEditor()},
  'note-close':(b,id)=>{captureNoteDraft(b.form);closeNoteEditor(id)},
  'note-discard':(b,id)=>closeNoteEditor(id,true),
@@ -667,7 +703,7 @@ const CLICK_ACTIONS={
  addnote:()=>makeNote(S.nf||''),
  'note-archive':(id)=>{const n=S.notes.find(x=>x.id===id);if(n){n.archived=!n.archived;auditLog(n.archived?'archive':'restore')}},
  'note-revisit':(id)=>{const n=S.notes.find(x=>x.id===id);if(n){n.revisit=!n.revisit;if(!n.revisit)n.reviewDate='';noteTouch(n)}},
- 'note-copy':(id)=>{const n=S.notes.find(x=>x.id===id&&x.kind!=='shopping');if(n){noteReset();S.notes.unshift({...n,id:uid(),t:(n.t||'Sem título')+' (cópia)',pin:false,archived:false,revisit:false,reviewDate:'',updatedAt:Date.now()})}},
+ 'note-copy':(id)=>{const n=S.notes.find(x=>x.id===id&&x.kind!=='shopping');if(n){noteReset();const copy={...n,id:uid(),t:(n.t||'Sem título')+' (cópia)',pin:false,archived:false,revisit:false,reviewDate:'',updatedAt:Date.now()};delete copy.retrospectiveMonth;S.notes.unshift(copy)}},
  delnote:(id)=>{if(S.notes.some(x=>x.id===id))auditLog('noteDelete');S.notes=S.notes.filter(x=>x.id!==id)},
  color:(id)=>{const n=S.notes.find(x=>x.id===id);n.c=COL[(COL.indexOf(n.c)+1)%4]},
  tpl:(id)=>{const t=TPL.find(x=>x.k===id);if(t){const n=makeNote(S.nf||'');Object.assign(n,{t:t.t.replace('{d}',dlbl()),b:t.b,g:t.g,c:t.c})}},
@@ -970,6 +1006,7 @@ function validBackup(d){
  if(!optional(d,'keys',x=>typeof x==='boolean')||!optional(d,'hc',x=>typeof x==='boolean'))return false;
  if(!optional(d,'rmo',x=>x==='auto'||x==='on'))return false;
  if(d.notes&&d.notes.some(n=>{if(!optional(n,'updatedAt',x=>Number.isFinite(x)&&!Number.isNaN(new Date(x).getTime()))||!optional(n,'archived',x=>typeof x==='boolean')||!optional(n,'revisit',x=>typeof x==='boolean')||!optional(n,'reviewDate',x=>x===''||date(x))||!optional(n,'t',x=>typeof x==='string')||!optional(n,'b',x=>typeof x==='string')||!optional(n,'g',x=>typeof x==='string')||!optional(n,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0))return true;return n.kind==='shopping'&&(!list(n.items)||n.items.some(x=>typeof x.id!=='string'||typeof x.t!=='string'||!optional(x,'q',v=>typeof v==='string')||typeof x.done!=='boolean'||!optional(x,'qty',v=>v===null||(typeof v==='number'&&Number.isFinite(v)&&v>0&&v<=10000000))||!optional(x,'unit',v=>typeof v==='string')||!['estimatedCents','actualCents'].every(k=>optional(x,k,v=>v===null||(Number.isSafeInteger(v)&&v>=0&&v<=1000000000))))) }))return false;
+ if(d.notes&&d.notes.some(n=>!optional(n,'retrospectiveMonth',month=>n.kind!=='shopping'&&monthlyReviewMonthValid(month))))return false;
  if(d.inbox&&d.inbox.some(x=>typeof x.id!=='string'||typeof x.t!=='string'))return false;
  if(d.habits&&d.habits.some(x=>!obj(x.log)||!optional(x,'perWeek',v=>Number.isInteger(v)&&v>=1&&v<=7)))return false;
  if(d.history&&d.history.some(x=>!str(x.id)||!x.id||!Object.hasOwn(AUDIT_LABELS,x.type)||!Number.isFinite(x.at)||Math.abs(x.at)>8640000000000000))return false;
@@ -981,6 +1018,17 @@ function validBackup(d){
 document.addEventListener('change',e=>{
  if(e.target.name==='status'&&e.target.form?.dataset.projectEdit){updateProjectDateFields(e.target.form);return}
  if(e.target.id==='profile-name'){S.profileName=e.target.value.trim().slice(0,60);render();return}
+ if(e.target.id==='monthly-review-month'){
+  const month=e.target.value,current=monthlyReviewSelectedMonth();
+  if(!monthlyReviewMonthValid(month)||month>T.slice(0,7)){
+   e.target.value=current;toast('Escolha um mês até o mês atual.');return;
+  }
+  if(month!==current){
+   monthlyReviewSelection={owner:SY.uid,month};monthlyReviewNoteEdit='';
+   refreshMonthlyReview(e.target.closest('#monthly-review'));
+  }
+  return;
+ }
  if(e.target.dataset.rtPref){const [mode,n]=e.target.dataset.rtPref.split(':'),i=+n;if(['m','n'].includes(mode)&&Number.isInteger(i)&&i>=0&&i<4){S.rotPrefs=S.rotPrefs||{};S.rotPrefs[mode]=Object.assign({},S.rotPrefs[mode],{[i]:e.target.checked});const steps=rtSteps(mode);if(!steps.includes(RT.i))rtStep(mode,steps[0]);render();const d=document.querySelector('#rt-prefs');if(d)d.open=true}return}
  if(e.target.id==='note-type'||e.target.id==='note-status'){if(e.target.id==='note-type')NTYPE=e.target.value;else NSTATUS=e.target.value;PG.nt=30;renderKeepDraft();return}
  if(e.target.dataset.goalReview){const g=S.metas.find(x=>x.id===e.target.dataset.goalReview&&!x.archived);if(g){g.reviewDate=e.target.value;render()}return}
@@ -1010,7 +1058,7 @@ document.addEventListener('change',e=>{
  if(e.target.name==='t'&&e.target.form&&e.target.form.dataset.shoppingForm){const f=e.target.form,h=shoppingPriceHistory(e.target.value);if(h&&h.priceCents!=null&&f.elements.estimated&&!f.elements.estimated.value){f.elements.estimated.value=(h.priceCents/100).toFixed(2).replace('.',',');if(f.elements.qty&&!f.elements.qty.value&&h.qty!=null)f.elements.qty.value=String(h.qty);if(f.elements.unit&&!f.elements.unit.value&&h.unit)f.elements.unit.value=h.unit;NOTE_DRAFTS[noteDraftKey(f)]=Object.assign(NOTE_DRAFTS[noteDraftKey(f)]||{},{estimated:f.elements.estimated.value,qty:f.elements.qty?.value||'',unit:f.elements.unit?.value||''});}return}
  if(e.target.dataset.shoppingBudget){const n=S.notes.find(x=>x.id===e.target.dataset.shoppingBudget&&x.kind==='shopping'),v=e.target.value.trim(),amount=num(v);if(n){if(!v)delete n.budget;else if(Number.isFinite(amount)&&amount>=0)n.budget=Math.round(amount*100)/100;else{toast('Informe uma estimativa válida');return}noteTouch(n);renderKeepDraft()}return}
  if(e.target.dataset.shoppingCheck){const n=S.notes.find(x=>x.id===e.target.dataset.shoppingCheck&&x.kind==='shopping'),item=n&&n.items.find(x=>x.id===e.target.dataset.id);if(item){item.done=e.target.checked;noteTouch(n)}renderKeepDraft();return}
- if(e.target.dataset.revshow){S.revprefs=Object.assign({},S.revprefs||{},{[e.target.dataset.revshow]:e.target.checked});render();return}
+ if(e.target.dataset.revshow){S.revprefs=Object.assign({},S.revprefs||{},{[e.target.dataset.revshow]:e.target.checked});renderKeepDraft();return}
  if(e.target.id==='bkcheck'){
   const f=e.target.files[0],r=new FileReader(),owner=SY.uid;
   if(!f)return;

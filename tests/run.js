@@ -2080,6 +2080,131 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       const result=await ev(`(()=>{const monday=add(today,-(today.getDay()+6)%7);S.rw=0;S.habits=[{id:'h',n:'Ler',log:{[ds(monday)]:true}}];S.fin.tx=[{id:'w',k:'out',t:'Mercado',v:42,d:ds(monday)},{id:'old',k:'out',t:'Outro',v:500,d:ds(add(monday,-1))}];return revCard()})()`);
       assert.match(result,/Hábitos registrados/);assert.match(result,/Despesas da semana/);assert.match(result,/42,00/);assert.doesNotMatch(result,/500,00/);
     }],
+    ['retrospectiva mensal consulta registros sob demanda, preserva origens e indica cobertura', async () => {
+      await fresh(); await login('A');
+      const before=await ev(`(()=>{
+        today=new Date(2024,1,15,12);T=ds(today);
+        S.view='hoje';S.revprefs={};S.notes=[];
+        S.tasks=[{id:'t',t:'Arquivada',done:true,archived:true,dd:'2024-02-01'},{id:'s',t:'Sem data',done:true},{id:'f',t:'Futura',done:true,dd:'2024-02-29'}];
+        S.habits=[{id:'h',n:'Ler',perWeek:6,log:{'2024-02-01':true,'2024-02-05':0,'2024-02-15':1,'2024-02-16':true}}];
+        S.reads=[{id:'l',t:'Lida',k:'livro',st:'f',df:'2024-02-14'},{id:'n',t:'Data antiga desconhecida',k:'livro',st:'f'},{id:'s',t:'Série',k:'série',st:'a',df:'2024-02-01'}];
+        S.projects=[{id:'p',t:'Concluído',status:'done',archived:true,completedOn:'2024-02-10',end:'2024-01-01',refs:[]},{id:'z',t:'Projeto antigo',status:'done',end:'2024-02-01',refs:[]}];
+        S.fin.tx=[{id:'remaining',d:'2022-12-02',k:'out',v:12,t:'Lançamento carregado'}];
+        S.fin.archives=[{year:2023,count:8},{year:2022,count:5}];S.diaArchives=[{year:2023,count:4}];
+        render({save:false});
+        const section=$('#monthly-review');
+        return {closed:!section?.open,empty:!section?.querySelector('[data-monthly-period]'),order:!!section&&$('#weekly-review').nextElementSibling===section,dailyBefore:!!section&&!!($('#today-tasks').compareDocumentPosition(section)&Node.DOCUMENT_POSITION_FOLLOWING),origins:pickJSON()};
+      })()`);
+      assert.ok(before.closed&&before.empty&&before.order&&before.dailyBefore);
+      await ev(`$('#monthly-review > summary').click()`);
+      await waitFor(`!!$('[data-monthly-period]')`,'retrospectiva montada');
+      const result=await ev(`(()=>{
+        const panel=$('#monthly-review'),input=panel.querySelector('input[type=month]');
+        const pickMonth=value=>{input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}));return panel.innerText};
+        return {current:panel.innerText,counts:[...panel.querySelectorAll('.stat strong')].map(x=>x.textContent),
+          sources:[...panel.querySelectorAll('.stat [data-v]')].map(x=>x.dataset.v),
+          archived:pickMonth('2023-12'),partialArchive:pickMonth('2022-12'),future:pickMonth('2024-03'),after:pickJSON(),max:input.max};
+      })()`);
+      assert.deepStrictEqual(result.counts,['1','2','1','1']);
+      assert.deepStrictEqual(result.sources,['tarefas','habitos','leituras','projetos']);
+      assert.match(result.current,/mês em andamento.*15\/02\/2024/i);
+      assert.match(result.current,/sem data válida.*1 tarefa.*1 leitura.*1 projeto/i);
+      assert.match(result.current,/sem receitas ou despesas registradas/i);
+      assert.match(result.archived,/nenhuma atividade registrada/i);
+      assert.match(result.archived,/ano financeiro de 2023.*arquivado.*indisponíveis/i);
+      assert.match(result.archived,/diário de 2023.*arquivado/i);
+      assert.match(result.partialArchive,/ano financeiro de 2022.*arquivado.*cobertura parcial/i);
+      assert.match(result.partialArchive,/12,00/);
+      assert.doesNotMatch(result.future,/01\/03\/2024/);
+      assert.strictEqual(result.max,'2024-02');
+      assert.strictEqual(result.after,before.origins);
+    }],
+    ['retrospectiva mensal separa lançamentos futuros, abate estornos e respeita privacidade e preferência', async () => {
+      await fresh(); await login('A');
+      await ev(`(()=>{
+        today=new Date(2024,1,15,12);T=ds(today);S.view='hoje';S.revprefs={};
+        S.fin.tx=[
+          {id:'d',k:'out',t:'Mercado',v:100,cat:'Alimentação',d:'2024-02-10'},
+          {id:'r',k:'in',t:'Estorno',v:20,rb:true,rcat:'Alimentação',d:'2024-02-13'},
+          {id:'i',k:'in',t:'Salário',v:345,d:'2024-02-15'},
+          {id:'x',k:'tr',t:'Transferência',v:432,d:'2024-02-15'},
+          {id:'a',k:'out',t:'Agendada',v:75,d:'2024-02-29'},
+          {id:'b',k:'in',t:'Futuro',v:755,d:'2024-03-01'}
+        ];
+        render({save:false});$('#monthly-review').open=true;
+      })()`);
+      await waitFor(`!!$('[data-monthly-period]')`,'retrospectiva montada');
+      const result=await ev(`(()=>{
+        const panel=()=>$('#monthly-review'),visible=panel().innerText;
+        togglePriv();
+        const hidden=panel().innerHTML,stillOpen=panel().open;
+        const opt=$('[data-revshow=finance]');opt.checked=false;opt.dispatchEvent(new Event('change',{bubbles:true}));
+        return {visible,hidden,stillOpen,excluded:panel().innerText};
+      })()`);
+      assert.match(result.visible,/receitas registradas\s+R\$\s*345,00/i);
+      assert.match(result.visible,/despesas registradas\s+R\$\s*80,00/i);
+      assert.match(result.visible,/lançamentos cadastrados após hoje[\s\S]*75,00/i);
+      assert.doesNotMatch(result.visible,/432,00|755,00|100,00|20,00/);
+      assert.ok(result.stillOpen);
+      assert.match(result.hidden,/R\$ •••••/);
+      assert.doesNotMatch(result.hidden,/345,00|80,00|75,00/);
+      assert.doesNotMatch(result.excluded,/Finanças|Receitas|Despesas/i);
+    }],
+    ['retrospectiva mensal cria nota só por ação, retoma rascunhos e permite recriar após remoção', async () => {
+      await fresh(); await login('A');
+      await ev(`(()=>{
+        today=new Date(2024,1,15,12);T=ds(today);S.view='hoje';
+        S.notes=[{id:'separate',t:'Outra nota',b:'',f:'',g:'',c:'p'}];
+        writeLocalDraft(noteEditKey('separate'),{changes:{t:{base:'Outra nota',value:'Rascunho de outra nota'}}});
+        S.projects=[{id:'due',t:'Projeto em revisão',status:'active',end:'',refs:[]}];
+        S.fin.tx=[{id:'tx',k:'out',t:'Despesa',v:345,d:T}];PRIV=true;setPriv();
+        render({save:false});$('#monthly-review').open=true;$('#weekly-review').open=true;
+        $('[data-review-guide]').open=true;$('#review-project-date-due').open=true;
+        dtSet($('[data-project-review] input[type=date]'),'2024-02-24');
+        $('#fhj [name=t]').value='Rascunho em Hoje';
+      })()`);
+      await waitFor(`!!$('[data-monthly-period]')`,'retrospectiva montada');
+      const result=await ev(`(()=>{
+        const action=()=>$('[data-a=monthly-review-note]'),editor=()=>$('[data-note-edit]');
+        const choose=value=>{const input=$('#monthly-review input[type=month]');input.value=value;input.dispatchEvent(new Event('change',{bubbles:true}))};
+        const explicit=S.notes.length===1&&!editor();
+        const opt=$('[data-revshow=finance]');opt.checked=false;opt.dispatchEvent(new Event('change',{bubbles:true}));
+        const prefPreserved=$('#fhj [name=t]').value==='Rascunho em Hoje'&&$('[data-project-review] input[type=date]').value==='2024-02-24';
+        const shown=$('[data-revshow=finance]');shown.checked=true;shown.dispatchEvent(new Event('change',{bubbles:true}));
+        const masked=$('#monthly-review').innerText.includes('R$ •••••');
+        const originalSet=Storage.prototype.setItem;
+        Storage.prototype.setItem=function(key,value){if(key==='hub-v1')throw Error('quota');return originalSet.call(this,key,value)};
+        action().click();
+        const failed=S.notes.length===1&&!editor();
+        Storage.prototype.setItem=originalSet;
+        action().click();
+        const note=S.notes.find(n=>n.retrospectiveMonth==='2024-02'),id=note.id,titleFocused=document.activeElement===editor().elements.t;
+        const clean=!JSON.stringify(note).includes('345')&&!JSON.stringify(note).includes('••');
+        editor().elements.t.value='Fechamento pessoal';
+        editor().elements.t.dispatchEvent(new Event('input',{bubbles:true}));
+        choose('2024-01');choose('2024-02');action().click();
+        const recovered=editor().elements.t.value==='Fechamento pessoal';
+        editor().requestSubmit();
+        action().click();const reused=editor().dataset.noteEdit===id&&editor().elements.t.value==='Fechamento pessoal';
+        $('[data-a=note-close]').click();
+        const merged=merge3({},pick(),pick(),[]),local=JSON.parse(localStorage.getItem('hub-v1'));
+        const correctMonth=validBackup(local)&&validBackup(merged)&&merged.notes.some(n=>n.id===id&&n.retrospectiveMonth==='2024-02');
+        const invalidMonth=!validBackup({...local,notes:local.notes.map(n=>n.id===id?{...n,retrospectiveMonth:'2024-13'}:n)});
+        S.trash=[{ty:'nt',it:S.notes.find(n=>n.id===id),b:'old-monthly-note',at:Date.now()}];
+        S.notes=S.notes.filter(n=>n.id!==id);
+        action().click();
+        const replacement=S.notes.find(n=>n.retrospectiveMonth==='2024-02');
+        return {explicit,prefPreserved,masked,failed,titleFocused,clean,recovered,reused,correctMonth,invalidMonth,
+          recreated:replacement.id!==id&&editor().dataset.noteEdit===replacement.id,view:S.view,
+          independent:readLocalDraft(noteEditKey('separate')).changes.t.value,todayDraft:$('#fhj [name=t]').value,
+          projectDraft:$('[data-project-review] input[type=date]').value};
+      })()`);
+      for(const key of ['explicit','prefPreserved','masked','failed','titleFocused','clean','recovered','reused','correctMonth','invalidMonth','recreated'])assert.ok(result[key],key);
+      assert.strictEqual(result.view,'hoje');
+      assert.strictEqual(result.independent,'Rascunho de outra nota');
+      assert.strictEqual(result.todayDraft,'Rascunho em Hoje');
+      assert.strictEqual(result.projectDraft,'2024-02-24');
+    }],
     ['notas relacionadas mostram motivo e excluem notas sem conexão', async () => {
       await fresh(); await login('A');
       const result=await ev(`(()=>{S.notes=[{id:'a',t:'Origem',g:'projeto',b:'',c:'p'},{id:'b',t:'Relacionada',g:'projeto',b:'',c:'b'},{id:'c',t:'Sem relação',g:'outro',b:'',c:'g'}];return noteRelated(S.notes[0])})()`);

@@ -177,6 +177,8 @@ A conferência também oferece acesso aos lançamentos do mês ainda não marcad
 
 Na revisão semanal, projetos sem próximo passo disponível oferecem ações para escolher uma tarefa vinculada, marcar uma data de revisão ou arquivar. Ao marcar uma data futura, o projeto sai das pendências até o dia escolhido. A data pode ser alterada ou removida em **Editar projeto**. Projetos com próximo passo disponível continuam acessíveis na revisão. As notas com revisão próxima mostram projetos e tarefas diretamente vinculados e permitem reagendar ou arquivar. A rotina noturna mostra a carga de amanhã em relação à capacidade. Em Backup, o roteiro de ensaio oferece um registro manual por conta neste navegador; ele não é sincronizado nem comprova que a restauração funcionou.
 
+Em **Hoje → Retrospectiva mensal**, escolha um mês até o atual. O resumo conta tarefas, leituras e projetos pela data de conclusão e hábitos pelas marcações. O mês em andamento vai até hoje, e a seção indica os limites de cobertura dos registros. A opção **Finanças** da revisão semanal também controla os totais da retrospectiva. O resumo desconta estornos e exibe lançamentos agendados para depois de hoje em separado. **Criar nota sobre este mês** abre o editor na seção e guarda a nota pessoal em Notas, sem copiar os totais.
+
 O roteiro de recuperação entre aparelhos usa uma conta exclusiva de teste e dados fictícios. Consulte o [ensaio de recuperação](tasks/ensaio-recuperacao.md).
 
 ### Leituras e filmes (Estante)
