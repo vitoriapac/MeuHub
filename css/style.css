@@ -521,7 +521,7 @@ html[data-priv="1"] :is(.note .rt,textarea[data-dk],textarea[data-rv],textarea[d
  .note form.bar>.lb>.in{width:100%}
 }
 
-#main details:has(> #task-template)>summary,#main details:has(> #bulk-plan)>summary,#main details:has(> #bulk-due)>summary{padding:var(--space-2) 0;cursor:pointer}
+#main details:has(> :is(#task-template,#bulk-plan,#bulk-due,#bulk-week))>summary{padding:var(--space-2) 0;cursor:pointer}
 
 .project-actions{display:flex;align-items:center;gap:var(--space-2);flex-wrap:wrap;min-width:0;max-width:100%}
 #main .lb + .bar{margin-block-start:var(--space-2)}
@@ -530,7 +530,10 @@ html[data-priv="1"] :is(.note .rt,textarea[data-dk],textarea[data-rv],textarea[d
 #main .item .t > small + details{margin-block-start:var(--space-2)}
 #main [data-review-guide] > section + section{margin-block-start:var(--space-3)}
 #main [data-review-guide] section > label:last-child{display:block;margin-block-start:var(--space-2)}
-#main :is(#bulk-plan,#bulk-due) > .lb + .bar{margin-block-start:var(--space-3)}
+#main :is(#bulk-plan,#bulk-due,#bulk-week) > .lb + .bar{margin-block-start:var(--space-3)}
+#bulk-week input[name=task]{accent-color:var(--acc)}
+.week-plan-slots{padding-inline-start:var(--space-4);margin-block:var(--space-2) 0}
+.week-plan-slots li+li{margin-top:var(--space-1)}
 #main [data-note-filters]{margin-block-start:var(--space-2)}
 .day .event-actions{margin-block-start:var(--space-2)}
 

@@ -442,10 +442,91 @@ function readStepEpisode(r,d){
 function completeTask(t,done){t.done=done;t.dd=done?T:'';if(t.done&&t.rc&&!t.sp){t.sp=true;const nd=nextDue(t);S.tasks.splice(S.tasks.indexOf(t),0,{...t,id:uid(),seriesId:t.seriesId||t.id,bk:null,wait:false,waitFor:'',waitReviewDate:'',done:false,dd:'',sp:false,pm:0,due:nd,sub:(t.sub||[]).map(s=>({...s,id:uid(),done:false}))});toast('Próxima ocorrência criada para '+fmt(nd))}}
 const TRASH_SNAP=new Set(['delev','delnote','deltk','dellk','clear','deltx','deltxg']);
 const FULL_RENDER_ACTIONS=new Set(['ed','edtx','edrec','edbill','fcancel','reccancel','billcancel','cancel']);
+const selectedBulkTasks=f=>[...f.querySelectorAll('[name=task]:checked:not(:disabled)')].map(x=>x.value);
+const weeklyPreviews=new WeakMap();
+function weeklyPlanOwner(){
+ const owner=SY.uid||null,auth=FB.auth;
+ if(auth&&'currentUser' in auth&&(FB.on||auth.currentUser)&&auth.currentUser?.uid!==owner)return null;
+ try{
+  const storedOwner=JSON.parse(localStorage.getItem('hub-sync')||'null')?.uid||null;
+  // O save grava o estado inteiro. Uma outra aba pode ter escrito dados desde a última leitura.
+  if(storedOwner!==owner||(localStorage.getItem('hub-v1')||'')!==LAST_SAVED_DATA)return null;
+ }catch(e){return null}
+ return JSON.stringify([owner,FB.on]);
+}
+function clearWeeklyPreview(f,message=''){
+ weeklyPreviews.delete(f);
+ f.querySelector('[data-bulk-preview]')?.replaceChildren();
+ const apply=f.querySelector('[data-a=bulk-week-apply]');
+ if(apply)apply.hidden=true;
+ f.querySelector('[data-week-plan-status]').textContent=message;
+}
+function selectForWeeklyPlan(b,id,e){
+ e.preventDefault();
+ const details=$('#weekly-plan'),f=$('#bulk-week');
+ const choice=[...f.querySelectorAll('[name=task]')].find(x=>x.value===id);
+ const menu=b.closest('details.mnu');
+ if(menu)menu.open=false;
+ details.open=true;
+ if(choice){
+  if(!choice.checked&&weeklyPreviews.has(f))clearWeeklyPreview(f,'Seleção alterada. Gere uma nova prévia.');
+  choice.checked=true;choice.focus();
+ }else details.querySelector('summary').focus();
+}
+function handleWeeklyPlan(a,f,date,ids){
+ const now=new Date(),owner=weeklyPlanOwner(),preview=a.endsWith('-preview');
+ const source=owner?weeklyPlanSource(date,ids,now):null;
+ const status=f.querySelector('[data-week-plan-status]');
+ if(preview){
+  if(!source){
+   clearWeeklyPreview(f,owner?'Selecione tarefas disponíveis e uma data de início a partir de hoje.':'Os dados locais ou a conta mudaram. Reabra o Meu Hub e gere uma nova prévia.');
+   return;
+  }
+  const plan=distributeWeek(source,now),slots=plan.days.flatMap(day=>day.slots);
+  weeklyPreviews.set(f,{owner,signature:source.signature,dateNow:plan.dateNow,slots,missed:plan.missed.length});
+  const result=f.querySelector('[data-bulk-preview]');
+  result.innerHTML=weeklyPlanPreview(plan);
+  status.textContent=slots.length?`${slots.length} com encaixe · ${plan.missed.length} sem encaixe`:'Nenhuma tarefa coube no período.';
+  f.querySelector('[data-a=bulk-week-apply]').hidden=!slots.length;
+  result.querySelector('h3').focus();
+  return;
+ }
+ const pending=weeklyPreviews.get(f),clockDate=ds(now),first=weeklyStartMinute(now);
+ if(!pending?.slots.length||!source||owner!==pending.owner||source.signature!==pending.signature||
+    weeklyEarliestDate(now)!==pending.dateNow||pending.slots.some(s=>s.date===clockDate&&mm(s.h)<first)){
+  clearWeeklyPreview(f,'A seleção, os dados ou o horário mudaram. Gere uma nova prévia.');
+  f.querySelector('[data-a=bulk-week-preview]').focus({preventScroll:true});
+  return;
+ }
+ const slots=new Map(pending.slots.map(s=>[s.t.id,s]));
+ const previous=S.tasks,history=S.history,undoState=ULast,undoTime=UTime;
+ ULast=pickJSON();UTime=0;
+ S.tasks=previous.map(t=>{
+  const slot=slots.get(t.id);
+  return slot?{...t,hd:slot.date,bk:{d:slot.date,h:slot.h}}:t;
+ });
+ if(!save()){
+  S.tasks=previous;S.history=history;ULast=undoState;UTime=undoTime;
+  status.textContent='Não foi possível salvar os encaixes. A prévia continua disponível para tentar novamente.';
+  return;
+ }
+ UTime=0;
+ weeklyPreviews.delete(f);
+ renderKeepDraft({save:false},f);
+ const message=`${slots.size===1?'1 tarefa encaixada':slots.size+' tarefas encaixadas'}.${pending.missed?' '+pending.missed+' sem encaixe.':''}`;
+ $('#weekly-plan [data-week-plan-status]').textContent=message;
+ $('#weekly-plan > summary').focus({preventScroll:true});
+ toast(message,false,{a:'gundo',label:'Desfazer'});
+}
+document.addEventListener('input',e=>{
+ const f=e.target.form;
+ if(f?.id==='bulk-week'&&weeklyPreviews.has(f))clearWeeklyPreview(f,'Seleção ou início alterado. Gere uma nova prévia.');
+});
 function handleBulkClick(a,b,e){
  e.preventDefault();
  const f=b.closest('form'),due=f.id==='bulk-due',preview=a.endsWith('-preview'),date=f.elements.date.value;
- const ids=[...f.querySelectorAll('[name=task]:checked:not(:disabled)')].map(x=>x.value);
+ const ids=selectedBulkTasks(f);
+ if(f.id==='bulk-week'){handleWeeklyPlan(a,f,date,ids);return}
  const items=ids.map(x=>S.tasks.find(t=>t.id===x&&taskReady(t)&&!t.rc)).filter(Boolean);
  const valid=/^\d{4}-\d{2}-\d{2}$/.test(date)&&!Number.isNaN(new Date(date+'T12:00').getTime())&&ds(new Date(date+'T12:00'))===date;
  const snapshot=JSON.stringify({date,items:items.map(t=>({id:t.id,t:t.t,due:t.due||'',hd:t.hd||'',bk:t.bk||null}))});
@@ -493,6 +574,11 @@ const CLICK_EARLY={
  },
  'bulk-cancel':(b,id,e)=>{
   e.preventDefault();const f=b.closest('form');
+  if(f.id==='bulk-week'){
+   f.reset();dtSet(f.elements.date,weeklyEarliestDate(new Date()));clearWeeklyPreview(f);
+   const details=f.closest('details');details.open=false;details.querySelector('summary').focus({preventScroll:true});
+   return;
+  }
   f.reset();delete f.dataset.preview;f.querySelector('[data-bulk-preview]').textContent='';
   f.querySelector('[data-a$="-apply"]').hidden=true;f.closest('details').open=false;
  },
@@ -646,9 +732,11 @@ const CLICK_EARLY={
  'profile-switch':(b,id,e)=>{e.preventDefault();try{profileSwitch(id);render();toast('Perfil aplicado')}catch(err){toast(esc(err.message||'Não foi possível aplicar o perfil'))}}
 };
 CLICK_EARLY['bulk-due-cancel']=CLICK_EARLY['bulk-cancel'];
+CLICK_EARLY['bulk-week-cancel']=CLICK_EARLY['bulk-cancel'];
+CLICK_EARLY['bulk-week-select']=selectForWeeklyPlan;
 CLICK_EARLY.qat=CLICK_EARLY.qa;CLICK_EARLY.qax=CLICK_EARLY.qa;
 CLICK_EARLY.syncup=CLICK_EARLY.syncnow;CLICK_EARLY.syncdown=CLICK_EARLY.syncnow;CLICK_EARLY.synccancel=CLICK_EARLY.syncnow;
-['bulk-preview','bulk-apply','bulk-due-preview','bulk-due-apply'].forEach(k=>{CLICK_EARLY[k]=(b,id,e)=>handleBulkClick(k,b,e)});
+['bulk-preview','bulk-apply','bulk-due-preview','bulk-due-apply','bulk-week-preview','bulk-week-apply'].forEach(k=>{CLICK_EARLY[k]=(b,id,e)=>handleBulkClick(k,b,e)});
 
 const CLICK_ACTIONS={
  'context-pin':(id,b)=>{
@@ -1232,6 +1320,7 @@ const SUBMIT_EARLY={
  'purchase-hypothesis':savePurchaseHypothesis,
  'fcsvpaste':(f)=>{if(prepCSV(f.elements.csv.value,'Extrato colado'))render()},
  'bulk-plan':(f)=>{f.querySelector('[data-a$="-preview"]').click()},
+ 'bulk-week':(f)=>{f.querySelector('[data-a$="-preview"]')?.click()},
  'bulk-due':(f)=>{f.querySelector('[data-a$="-preview"]').click()}
 };
 const SUBMIT_BY_ID={

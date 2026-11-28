@@ -29,6 +29,8 @@ Um painel pessoal brasileiro que reúne **planejamento do dia**, **controle fina
 
 Em telas estreitas ou com texto ampliado, os atalhos que não cabem na barra inferior ficam em **Mais**. O resumo diário pode ser dispensado em **Hoje** ou **Lembretes**, onde as pendências continuam disponíveis para consulta.
 
+Em **Tarefas → Configurações e ferramentas → Distribuir tarefas na semana**, selecione as tarefas e a data inicial. A prévia mostra janelas, carga, capacidade e horários para sete dias. A distribuição tenta encaixar primeiro os prazos em aberto e usa 30 minutos quando a duração está ausente. Tarefas recorrentes e com horário fixo ficam fora. Ao confirmar, os prazos e os itens sem encaixe mantêm seus dados anteriores. Use **Desfazer** para reverter os encaixes do lote.
+
 ### 2. Finanças Pessoais (7 abas + Relatório Anual)
 
 - **Lançamentos** é a tela inicial de Finanças no primeiro acesso. O Meu Hub lembra a última aba aberta neste aparelho. Busque os registros acima da lista. Abra **Filtros** para ajustar o escopo, que continua visível quando os filtros estão recolhidos. Use **Novo lançamento** para criar, e selecione a descrição de um registro para editar. Em telas largas, o detalhe abre ao lado da lista. No celular, use **Voltar ao extrato** para retornar ao registro. Use **Mais opções** para parcelar uma despesa. Os painéis de parcelas futuras e despesas compartilhadas ficam abaixo da lista.

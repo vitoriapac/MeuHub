@@ -132,6 +132,122 @@ async function main() {
 
   const backupDecision = `(async()=>{const end=Date.now()+3000;let button;while(!(button=document.querySelector('[data-a=backup-apply]'))&&Date.now()<end)await new Promise(r=>setTimeout(r,25));if(!button)throw Error('Confirmação do backup ausente: '+document.querySelector('#bkmsg')?.textContent);button.click()})()`;
   const scenarios = [
+    ['distribuição semanal respeita janelas, capacidade, prazos e blocos da agenda', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const days=Array.from({length:7},(_,i)=>ds(add(today,i+1))),start=days[0];
+        S.availability=Object.fromEntries(days.map((d,i)=>[new Date(d+'T12:00').getDay(),i===1?[]:[{id:'w'+i,start:'09:00',end:'11:00'}]]));
+        S.cap=1;
+        S.events=[{id:'event',t:'Compromisso',d:start,h:'09:00',e:'09:15'}];
+        S.tasks=[
+          {id:'planned',t:'Planejada',hd:start,due:start,sub:[{id:'sub',t:'Manter'}]},
+          {id:'first',t:'Curta',dur:15,due:start},
+          {id:'late',t:'Prazo vencido',due:ds(add(today,-1)),dur:15},
+          {id:'miss',t:'Prazo sem espaço',dur:45,due:start},
+          {id:'fixed',t:'Bloco fixo',dur:15,bk:{d:days[2],h:'09:00'}},
+          {id:'repeat',t:'Repetição',rc:'w'},
+          {id:'wait',t:'Espera',wait:true,waitReviewDate:start},
+          {id:'archived',t:'Arquivo',archived:true},
+          {id:'done',t:'Feita',done:true}
+        ];
+        S.view='tarefas';render();
+        const row=document.querySelector('[data-lid="tk:planned"]'),trigger=row.querySelector('[data-a=bulk-week-select]');
+        trigger.closest('details').open=true;trigger.click();
+        const f=$('#bulk-week'),details=f.closest('details'),opened=details.open,initial=f.querySelector('[value=planned]').checked;
+        const excluded=f.querySelector('[data-week-excluded]').textContent;
+        for(const id of ['first','late','miss'])f.querySelector('[value='+id+']').checked=true;
+        dtSet(f.elements.date,start);undoReset();
+        const before=JSON.stringify(S),persisted=localStorage.getItem('hub-v1');
+        f.requestSubmit();
+        const preview=f.querySelector('[data-bulk-preview]'),text=preview.textContent;
+        const untouched=before===JSON.stringify(S)&&persisted===localStorage.getItem('hub-v1')&&!UH.length;
+        const available=preview.querySelectorAll('[data-week-plan-day]').length;
+        f.querySelector('[data-a=bulk-week-apply]').click();
+        const tasks=structuredClone(S.tasks),events=structuredClone(S.events),loads=days.map(d=>dayLoad(d).tot),history=UH.length;
+        const saved=localStorage.getItem('hub-v1'),backedUp=validBackup(pick())&&JSON.stringify(tasks)===JSON.stringify(JSON.parse(saved).tasks);
+        $('#toast [data-a=gundo]').click();
+        return {days,opened,initial,excluded,text,untouched,available,tasks,events,loads,history,backedUp,restored:JSON.stringify(S.tasks)===JSON.stringify(JSON.parse(before).tasks)};
+      })()`);
+      assert.ok(result.opened&&result.initial&&result.untouched&&result.backedUp&&result.restored);
+      assert.strictEqual(result.available,7);
+      assert.strictEqual(result.history,1);
+      for(const reason of [/Recorrente/,/Horário fixo/,/Aguardando/,/Arquivada/,/Concluída/])assert.match(result.excluded,reason);
+      assert.match(result.text,/Indisponível/);assert.match(result.text,/Prazo vencido/);assert.match(result.text,/Sem espaço até o prazo/);
+      const [planned,first,late,miss,fixed]=result.tasks;
+      assert.deepStrictEqual(first.bk,{d:result.days[0],h:'09:15'});
+      assert.deepStrictEqual(planned.bk,{d:result.days[0],h:'09:30'});
+      assert.deepStrictEqual(late.bk,{d:result.days[2],h:'09:15'});
+      assert.deepStrictEqual(fixed.bk,{d:result.days[2],h:'09:00'});
+      assert.strictEqual(planned.hd,result.days[0]);
+      assert.strictEqual(planned.due,result.days[0]);
+      assert.deepStrictEqual(planned.sub,[{id:'sub',t:'Manter'}]);
+      assert.strictEqual(miss.bk,undefined);assert.strictEqual(miss.due,result.days[0]);
+      assert.deepStrictEqual(result.loads,[60,0,30,0,0,0,0]);
+      assert.deepStrictEqual(result.events,[{id:'event',t:'Compromisso',d:result.days[0],h:'09:00',e:'09:15'}]);
+    }],
+    ['distribuição semanal preserva a carga de uma tarefa que ficou sem encaixe', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const start=ds(add(today,1));
+        S.cap=1;S.events=[];S.availability={};
+        S.tasks=[
+          {id:'keep',t:'Planejamento anterior',hd:start,due:T,dur:45},
+          {id:'move',t:'Encaixe',dur:30}
+        ];
+        S.view='tarefas';render();
+        const f=$('#bulk-week');f.closest('details').open=true;
+        for(const field of f.querySelectorAll('[name=task]'))field.checked=true;
+        dtSet(f.elements.date,start);
+        f.querySelector('[data-a=bulk-week-preview]').click();
+        const text=f.querySelector('[data-bulk-preview]').textContent;
+        f.querySelector('[data-a=bulk-week-apply]').click();
+        return {start,next:ds(add(today,2)),tasks:S.tasks,load:dayLoad(start).tot,text};
+      })()`);
+      assert.strictEqual(result.tasks[0].hd,result.start);assert.strictEqual(result.tasks[0].bk,undefined);
+      assert.strictEqual(result.tasks[1].bk.d,result.next);assert.strictEqual(result.load,45);
+      assert.match(result.text,/Prazo anterior ao início/);
+    }],
+    ['distribuição semanal bloqueia prévia alterada e permite tentar de novo após quota', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const NativeDate=Date,day=new NativeDate(today);
+        day.setHours(8,0,0,0);let clock=+day;
+        Date=class extends NativeDate{constructor(...args){super(...(args.length?args:[clock]))}};
+        try{
+          S.events=[];S.availability={};S.cap=8;
+          S.tasks=[{id:'a',t:'Planejar',dur:30},{id:'b',t:'Outra',dur:30}];S.view='tarefas';render();
+          const f=$('#bulk-week'),field=f.querySelector('[value=a]'),out=f.querySelector('[data-week-plan-status]');
+          field.checked=true;f.closest('details').open=true;dtSet(f.elements.date,T);
+          const build=()=>f.querySelector('[data-a=bulk-week-preview]').click();
+          const apply=()=>f.querySelector('[data-a=bulk-week-apply]').click();
+          dtSet(f.elements.date,ds(add(today,-1)));build();
+          const past=/a partir de hoje/.test(out.textContent)&&f.querySelector('[data-a=bulk-week-apply]').hidden;
+          dtSet(f.elements.date,T);
+          const stale=change=>{build();change();apply();return !S.tasks[0].bk&&/nova prévia/.test(out.textContent)};
+          const selection=stale(()=>f.querySelector('[value=b]').checked=true);f.querySelector('[value=b]').checked=false;
+          const task=stale(()=>S.tasks[0].dur=45);
+          const agenda=stale(()=>S.events.push({id:'event',t:'Outro compromisso',d:T,h:'18:00',e:'19:00'}));
+          const availability=stale(()=>S.availability[day.getDay()]=[{id:'w',start:'08:00',end:'21:00'}]);
+          const capacity=stale(()=>S.cap=7);
+          const time=stale(()=>clock+=60_000);
+          const owner=SY.uid,account=stale(()=>SY.uid='another');SY.uid=owner;
+          const stored=localStorage.getItem('hub-v1');
+          const concurrent=stale(()=>localStorage.setItem('hub-v1',JSON.stringify({...JSON.parse(stored),focus:'Outra aba'})));
+          localStorage.setItem('hub-v1',stored);
+          undoReset();
+          const persisted=localStorage.getItem('hub-v1'),initial=JSON.stringify(S.tasks),set=Storage.prototype.setItem;
+          const draft=$('#ftk [name=t]');draft.value='Rascunho mantido';draft.dispatchEvent(new Event('input',{bubbles:true}));
+          build();
+          Storage.prototype.setItem=function(k,v){if(k==='hub-v1')throw new DOMException('quota','QuotaExceededError');return set.call(this,k,v)};
+          try{apply()}finally{Storage.prototype.setItem=set}
+          const quota=/Não foi possível salvar/.test(out.textContent)&&initial===JSON.stringify(S.tasks)&&localStorage.getItem('hub-v1')===persisted&&!UH.length;
+          apply();
+          return {past,selection,task,agenda,availability,capacity,time,account,concurrent,quota,applied:S.tasks[0].bk?.h,draft:$('#ftk [name=t]').value};
+        }finally{Date=NativeDate}
+      })()`);
+      for(const key of ['past','selection','task','agenda','availability','capacity','time','account','concurrent','quota'])assert.ok(result[key],key);
+      assert.strictEqual(result.applied,'08:15');assert.strictEqual(result.draft,'Rascunho mantido');
+    }],
     ['notas contextuais priorizam revisão e mostram a quarta nota pelo teclado', async () => {
       await fresh();await login('A');
       const initial=await ev(`(()=>{

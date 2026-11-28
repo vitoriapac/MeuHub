@@ -306,3 +306,7 @@ Tarefas e Agenda usam grupos expansíveis existentes para visualização, filtro
 ### 27/11/2026 — Esperas e conferência com retomada
 
 A espera é configurada dentro das opções existentes da tarefa, com data de revisão obrigatória e dependência opcional. Uma seção em Hoje mostra apenas esperas que chegaram à revisão; retomar e abrir ficam junto ao item. A conferência financeira usa uma seção no extrato com um registro por vez e uma ação principal, preservando os botões, painéis e tokens existentes. O escopo informa mês e conta; os controles de pausa e revisão são secundários. Estados cobertos: vazio, espera futura/vencida, tarefa arquivada/concluída, recorrência, lançamento alterado/removido, pausa, recarga, troca de conta, falha de gravação, privacidade e texto longo em celular.
+
+### 27/11/2026 — Distribuição semanal em Tarefas
+
+A seleção fica no menu da tarefa e no painel de distribuição. A ferramenta fica após a lista e apresenta a prévia em itens por dia, com carga atual, carga proposta e janelas disponíveis. Os motivos ficam junto a cada tarefa fora da seleção ou sem encaixe. A confirmação usa o botão principal depois da prévia e oferece o Desfazer existente.
