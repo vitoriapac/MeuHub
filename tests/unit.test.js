@@ -104,7 +104,7 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args) })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args) })',
     ctx
   );
 }
@@ -654,4 +654,54 @@ test('dependências: mescla adições e remoções independentes por ID e conser
  assert.equal(a.taskReady(a.S.tasks[0]),false);
  const restored=a.merge3(undefined,base,local);
  assert.deepEqual(Array.from(restored.tasks[0].blockedBy),['b','c','d']);
+});
+
+test('dependências: conclusões concorrentes no mesmo dia exigem nova retomada nas duas ordens de mesclagem', () => {
+ const a=createAppSandbox(),date='2026-11-27';
+ const base={tasks:[{id:'b',done:true,dd:date,completionRevision:'base'},{id:'t',blockedBy:['b']}]};
+ const local=structuredClone(base),remote=structuredClone(base);
+ local.tasks[0].completionRevision='local';
+ remote.tasks[0].completionRevision='remote';
+ local.tasks[1].reviewedDependencies=a.taskDependencyReviewVersion([local.tasks[0]]);
+ const results=[[local,remote],[remote,local]].map(([left,right])=>{
+  const merged=a.merge3(base,left,right,[]);
+  a.S.tasks=merged.tasks;
+  return {revision:merged.tasks[0].completionRevision,status:a.taskDependencyStatus(merged.tasks[1]),ready:a.taskReady(merged.tasks[1])};
+ });
+ assert.deepEqual(results[0],results[1]);
+ assert.equal(results[0].status,'done');
+ assert.equal(results[0].ready,false);
+ assert.ok(!['base','local','remote'].includes(results[0].revision));
+ a.S.tasks[1].reviewedDependencies=a.taskDependencyReviewVersion([a.S.tasks[0]]);
+ assert.equal(a.taskReady(a.S.tasks[1]),true);
+});
+
+test('dependências: leitura de cadeia inteira reutiliza o índice e o grafo, com conferência posterior atualizada', () => {
+ const a=createAppSandbox(),count=6000;
+ let idReads=0,edgeReads=0,tail=[];
+ a.S.tasks=Array.from({length:count},(_,i)=>({
+  get id(){idReads++;return String(i)},
+  get blockedBy(){edgeReads++;return i<count-1?[String(i+1)]:tail}
+ }));
+ a.readTaskDependencies(()=>{
+  for(const task of a.S.tasks.slice(0,-1))assert.equal(a.taskDependencyStatus(task),'pending');
+  for(const task of a.S.tasks.slice(0,-1))assert.equal(a.taskReady(task),false);
+ });
+ assert.ok(idReads<count*10,`índice lido ${idReads} vezes`);
+ assert.ok(edgeReads<count*7,`vínculos lidos ${edgeReads} vezes`);
+ tail=['3000'];
+ assert.equal(a.taskDependencyStatus(a.S.tasks[0]),'cycle');
+ a.readTaskDependencies(()=>{
+  for(const task of a.S.tasks)assert.equal(a.taskDependencyStatus(task),'cycle');
+ });
+ tail=[];
+ assert.equal(a.taskDependencyStatus(a.S.tasks[0]),'pending');
+
+ const duplicate={id:'duplicate',blockedBy:['middle']},middle={id:'middle',done:true,blockedBy:['duplicate']};
+ a.S.tasks=[duplicate,{id:'duplicate'},middle,{id:'other',blockedBy:['middle']}];
+ a.readTaskDependencies(()=>{
+  assert.equal(a.taskDependencyStatus(duplicate),'cycle');
+  assert.equal(a.taskDependencyStatus(middle),'unavailable');
+  assert.equal(a.taskDependencyStatus(a.S.tasks[3]),'done');
+ });
 });

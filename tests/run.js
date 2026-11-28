@@ -575,6 +575,46 @@ async function main() {
       })()`);
       assert.deepEqual(r,{reviewBeforeDate:true,refused:true,resumed:true,nextReady:true,nextWait:false,nextLinked:false,previousLinks:['b']});
     }],
+    ['dependências: histórico sem foco preserva a opção de reabrir a tarefa', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        const blocker={id:'b',t:'Autorizar envio',done:true};
+        const task={id:'t',t:'Enviar relatório',blockedBy:['b'],reviewedDependencies:taskDependencyReviewVersion([blocker])};
+        S.tasks=[blocker,task];S.view='tarefas';S.filter='all';render();
+        const row=()=>$('[data-lid="tk:t"]'),focus=row().querySelector('[data-a=focus]');
+        completeTask(task,true);completeTask(blocker,false);
+        focus.click();
+        const oldButtonDenied=!S.fk;
+        render();
+        const menuHidden=!row().querySelector('[data-a=focus]'),done=row().querySelector('[data-a=tog]');
+        const canReopen=done.checked&&!done.disabled;
+        done.click();
+        return {oldButtonDenied,menuHidden,canReopen,reopened:!task.done&&taskBlocked(task)};
+      })()`);
+      assert.deepEqual(r,{oldButtonDenied:true,menuHidden:true,canReopen:true,reopened:true});
+    }],
+    ['dependências: etapas bloqueadas rejeitam ação antiga e voltam após retomar', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        const blocker={id:'b',t:'Liberar documentos',done:true},step={id:'s',t:'Anexar cópia',done:false};
+        const task={id:'t',t:'Enviar documentos',blockedBy:['b'],reviewedDependencies:taskDependencyReviewVersion([blocker]),sub:[step]};
+        S.tasks=[blocker,task];S.view='tarefas';S.filter='all';render();
+        const stepCheck=()=>$('[data-a=stog][data-id=t]');
+        const previous=stepCheck(),available=!previous.disabled;
+        completeTask(blocker,false);
+        previous.checked=true;previous.dispatchEvent(new Event('change',{bubbles:true}));
+        const staleDenied=!step.done&&!previous.checked;
+        render();
+        const blocked=stepCheck().disabled;
+        completeTask(blocker,true);render();
+        const reviewRequired=stepCheck().disabled;
+        $('[data-a=task-resume][data-id=t]').click();
+        const resumed=!stepCheck().disabled;
+        stepCheck().click();
+        return {available,staleDenied,blocked,reviewRequired,resumed,completed:step.done};
+      })()`);
+      assert.deepEqual(r,{available:true,staleDenied:true,blocked:true,reviewRequired:true,resumed:true,completed:true});
+    }],
     ['dependências: reabertura invalida proposta de encaixe e exclui tarefa da distribuição', async () => {
       await fresh(); await login('A');
       const r=await ev(`(()=>{
@@ -590,6 +630,27 @@ async function main() {
         return {proposed,rejected,weekly,stillVisible,noSchedule};
       })()`);
       assert.deepEqual(r,{proposed:true,rejected:true,weekly:'Bloqueada por tarefa pendente',stillVisible:true,noSchedule:true});
+    }],
+    ['dependências: Hoje e distribuição reutilizam o grafo inteiramente e conferem a situação atual', async () => {
+      await fresh(); await login('A');
+      const r=await ev(`(()=>{
+        const count=2000;let indexReads=0,edgeReads=0;
+        S.tasks=Array.from({length:count},(_,i)=>{
+          const id='tk'+i,links=i<count-1?['tk'+(i+1)]:[];
+          return {get id(){indexReads++;return id},get blockedBy(){edgeReads++;return links},t:'Ocorrência '+i,due:T};
+        });
+        S.view='hoje';render({save:false});
+        const todayReads={indexReads,edgeReads};
+        indexReads=edgeReads=0;
+        const choices=weeklyTaskChoices(),weeklyReads={indexReads,edgeReads};
+        completeTask(S.tasks.at(-1),true);
+        return {count,todayReads,weeklyReads,choiceBefore:choices.at(-2).reason,choiceAfter:weeklyTaskChoices().at(-2).reason,rootShownInPriority:$('[data-today-priority]').textContent.includes('Ocorrência 0')};
+      })()`);
+      assert.ok(r.todayReads.indexReads<r.count*16&&r.todayReads.edgeReads<r.count*16,JSON.stringify(r.todayReads));
+      assert.ok(r.weeklyReads.indexReads<r.count*10&&r.weeklyReads.edgeReads<r.count*7,JSON.stringify(r.weeklyReads));
+      assert.equal(r.choiceBefore,'Bloqueada por tarefa pendente');
+      assert.equal(r.choiceAfter,'Bloqueadores concluídos · revisar');
+      assert.equal(r.rootShownInPriority,false);
     }],
     ['dependências: edição e retomada conferem dados atuais sem sobrescrever outra aba', async () => {
       await fresh(); await login('A');

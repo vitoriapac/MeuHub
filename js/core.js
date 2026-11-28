@@ -32,36 +32,61 @@ function taskPaused(t){return !!(t&&(t.archived||(!t.done&&((t.seriesId&&(S.task
 function taskWaiting(t){return !!(t&&!t.done&&t.wait)}
 const taskDependencyId=id=>typeof id==='string'&&id.trim().length>0;
 const taskDependencyIds=t=>Array.isArray(t?.blockedBy)?[...new Set(t.blockedBy.filter(taskDependencyId))]:[];
+let taskDependencyRead=null;
+function readTaskDependencies(read){
+ if(taskDependencyRead)return read();
+ // O cache dura só a leitura síncrona. Eventos e confirmações consultam os dados atuais.
+ taskDependencyRead={index:null,cycles:new Map(),statuses:new Map()};
+ try{return read()}finally{taskDependencyRead=null}
+}
 function taskDependencyIndex(){
+ if(taskDependencyRead?.index)return taskDependencyRead.index;
  const index=new Map();
- for(const t of S.tasks)if(taskDependencyId(t?.id))index.set(t.id,index.has(t.id)?null:t);
+ for(const t of S.tasks){
+  const id=t?.id;
+  if(taskDependencyId(id))index.set(id,index.has(id)?null:t);
+ }
+ if(taskDependencyRead)taskDependencyRead.index=index;
  return index;
 }
-function taskDependencyCycle(task,index){
- const visiting=new Set([task.id]),visited=new Set();
- const path=[{id:task.id,children:taskDependencyIds(task).values()}];
+function taskDependencyCycle(task,index,cycles=new Map()){
+ if(cycles.has(task))return cycles.get(task);
+ const frame=(task,id)=>({task,id,children:taskDependencyIds(task).values(),cycle:false});
+ const root=frame(task,task.id),visiting=new Set([root.id]),path=[root];
  while(path.length){
-  const current=path.at(-1),child=current.children.next();
-  if(child.done){
-   path.pop();visiting.delete(current.id);visited.add(current.id);
+  const current=path.at(-1),child=current.cycle?null:current.children.next();
+  if(!child||child.done){
+   cycles.set(current.task,current.cycle);
+   path.pop();visiting.delete(current.id);
+   if(current.cycle&&path.length)path.at(-1).cycle=true;
    continue;
   }
   const id=child.value;
-  if(visiting.has(id))return true;
   const next=index.get(id);
-  if(!next||visited.has(id))continue;
-  visiting.add(id);path.push({id,children:taskDependencyIds(next).values()});
+  if(visiting.has(id)||cycles.get(next)){current.cycle=true;continue}
+  if(!next||cycles.has(next))continue;
+  visiting.add(id);path.push(frame(next,id));
  }
- return false;
+ return root.cycle;
 }
 function taskDependencyStatus(t){
+ const statuses=taskDependencyRead?.statuses;
+ if(statuses?.has(t))return statuses.get(t);
  const ids=taskDependencyIds(t);
- if(!ids.length)return '';
- const index=taskDependencyIndex(),blockers=ids.map(id=>index.get(id));
- if(taskDependencyCycle(t,index))return 'cycle';
- if(blockers.some(x=>!x||taskPaused(x)))return 'unavailable';
- if(blockers.some(x=>!x.done))return 'pending';
- return t.reviewedDependencies===taskDependencyReviewVersion(blockers)?'reviewed':'done';
+ let status='';
+ if(ids.length){
+  const index=taskDependencyIndex();
+  const cycles=index.get(t.id)===t?taskDependencyRead?.cycles:undefined;
+  if(taskDependencyCycle(t,index,cycles))status='cycle';
+  else{
+   const blockers=ids.map(id=>index.get(id));
+   if(blockers.some(x=>!x||taskPaused(x)))status='unavailable';
+   else if(blockers.some(x=>!x.done))status='pending';
+   else status=t.reviewedDependencies===taskDependencyReviewVersion(blockers)?'reviewed':'done';
+  }
+ }
+ statuses?.set(t,status);
+ return status;
 }
 const taskDependencyReviewVersion=blockers=>JSON.stringify(blockers.map(t=>[t.id,t.completionRevision||'',t.dd||'']).sort((a,b)=>a[0]<b[0]?-1:a[0]>b[0]?1:0));
 function taskResumeVersion(t){
@@ -360,7 +385,9 @@ function projectCard(p){
  ${taskBar}${budBar}${!done&&p.nextTask&&!next?'<p class="empty">O próximo passo escolhido não está disponível. Escolha outra tarefa vinculada.</p>':''}${rows.map(r=>`<div class="item"><div class="t">${r.item?esc(r.item.lb):'Item indisponível'}<small>${r.item?esc(TRC[r.item.ty].n):'O registro pode ter sido removido.'}${r.item?.ty==='tk'&&taskBlocked(r.item.it)?' · '+TASK_DEPENDENCY_LABELS[taskDependencyStatus(r.item.it)]:''}</small></div><span class="project-actions">${r.item&&r.item.ty==='tk'&&taskReady(r.item.it)?`<button class="pill" data-a="project-next" data-id="${esc(p.id)}" data-ref="${esc(r.item.id)}" aria-pressed="${p.nextTask===r.item.id}">${p.nextTask===r.item.id?'Próximo passo escolhido':'Escolher próximo passo'}</button>`:''}${r.item?`<button class="pill" data-a="project-open" data-id="${esc(r.ref)}">Abrir</button>`:''}<button class="x" data-a="project-unlink" data-id="${esc(p.id)}" data-ref="${esc(r.ref)}" aria-label="Remover vínculo">×</button></span></div>`).join('')||'<p class="empty">Nenhum item vinculado ainda.</p>'}${contextNotes('prj:'+p.id,pTasks,rows.filter(r=>r.item?.ty==='nt').map(r=>r.ref))}<details id="project-link-${encodeURIComponent(p.id)}"><summary>Vincular item existente</summary>${options?`<form class="bar" data-project-link="${esc(p.id)}"><select class="in grow" name="ref" aria-label="Item para vincular" required><option value="">Escolha um item</option>${options}</select><button class="pill">Vincular</button></form>`:'<p class="empty">Não há itens disponíveis para vincular.</p>'}</details><details id="project-edit-${encodeURIComponent(p.id)}"><summary>Editar projeto</summary><form class="bar" data-project-edit="${esc(p.id)}"><label class="lb grow">Nome<input class="in" name="t" value="${esc(p.t)}" required maxlength="120"></label><label class="lb">Situação<select class="in" name="status"><option value="active" ${p.status==='active'?'selected':''}>Em andamento</option><option value="done" ${p.status==='done'?'selected':''}>Concluído</option></select></label>${dates}<label class="lb">Início<input class="in" type="date" name="start" value="${esc(p.start||'')}"></label><label class="lb">Prazo<input class="in" type="date" name="end" value="${esc(p.end||'')}"></label><label class="lb">Orçamento (R$, opcional)<input class="in" name="budget" inputmode="decimal" value="${p.budget!=null?esc(String(p.budget).replace('.',',')):''}" placeholder="Opcional"></label><button class="pill">Salvar</button></form></details><div class="bar"><button class="pill" data-a="project-archive" data-id="${esc(p.id)}">Arquivar projeto</button><button class="pill" data-a="project-delete" data-id="${esc(p.id)}">Excluir projeto</button></div></article>`;
 }
 function projetos(){const list=(S.projects||[]).filter(p=>!p.archived);return `<div class="top"><div><span class="crumb">MEU HUB / PROJETOS</span><h1>Projetos<span class="sub-ed">Frentes em andamento</span></h1></div><button class="pill" data-v="arquivados">Arquivados</button></div><p class="empty">Reúna referências sem copiar tarefas, metas, notas ou despesas. Arquivar ou excluir um projeto não altera os itens vinculados.</p><div class="cards">${list.map(projectCard).join('')||'<div class="panel"><p class="empty">Nenhum projeto ainda. Crie um abaixo.</p></div>'}</div><form class="panel" id="project-create"><h2>Novo projeto</h2><div class="bar"><label class="lb grow">Nome<input class="in" name="t" maxlength="120" required></label><label class="lb">Início (opcional)<input class="in" type="date" name="start"></label><label class="lb">Prazo (opcional)<input class="in" type="date" name="end"></label><label class="lb">Orçamento (R$, opcional)<input class="in" name="budget" inputmode="decimal" placeholder="Opcional"></label><button class="pill dark">Criar projeto</button></div></form>`}
-function taskList(){return S.tasks.filter(t=>!taskPaused(t)&&(S.filter==='all'||S.filter==='waiting'&&taskWaiting(t)||S.filter==='blocked'&&taskBlocked(t)||S.filter==='open'&&taskReady(t)||S.filter==='done'&&t.done)&&(!S.pf||t.pj===S.pf)).sort((a,b)=>grp(a)-grp(b));}
+function taskList(){
+ return readTaskDependencies(()=>S.tasks.filter(t=>!taskPaused(t)&&(S.filter==='all'||S.filter==='waiting'&&taskWaiting(t)||S.filter==='blocked'&&taskBlocked(t)||S.filter==='open'&&taskReady(t)||S.filter==='done'&&t.done)&&(!S.pf||t.pj===S.pf)).sort((a,b)=>grp(a)-grp(b)));
+}
 function taskTurno(t){if(t.turno)return t.turno;if(t.bk&&t.bk.h){const hr=+t.bk.h.slice(0,2);return hr<12?'m':hr<18?'t':'n'}return ''}
 function tarefasWeek(L){
  const dow=(today.getDay()+6)%7,start=add(today,-dow+(S.wk||0)*7),turns=[['','Qualquer hora'],['m','Manhã'],['t','Tarde'],['n','Noite']];
@@ -382,7 +409,7 @@ function tarefas(){
  const L=taskList(),wk=S.tmode==='week',editing=cur('tk','tasks');
  const F=[['all','Todas'],['open','Pendentes'],['waiting','Aguardando'],['blocked','Bloqueadas'],['done','Concluídas']];
  const viewBtns=`<button class="pill ${!wk?'on':''}" data-a="tmode" data-id="list">Lista</button><button class="pill ${wk?'on':''}" data-a="tmode" data-id="week">Semana</button>`;
- const listHtml=`<div class="panel hero">${L.slice(0,pgN('tk',60)).map((t,i)=>{const waiting=taskWaiting(t),blocked=taskBlocked(t),ready=!t.done&&!waiting&&!blocked;return gh(L,i)+`<div class="item ${t.done?'done':''}${(t.sub||[]).length?' hs':''}" draggable="${!waiting&&!blocked}" data-dt="${t.id}" data-lid="tk:${t.id}"><input type="checkbox" class="chk" data-a="tog" data-id="${t.id}" ${t.done?'checked':''} ${blocked?'disabled':''} aria-label="Concluir"><div class="t">${esc(t.t)}<small>${tkMeta(t)}</small>${contextNotes('tk:'+t.id,[t])}${subs(t)}</div>${ready?`<button class="x" data-a="plan" data-id="${t.id}" aria-label="${t.hd===T?'Tirar do dia de hoje':'Planejar para hoje'}" title="${t.hd===T?'Tirar do dia de hoje':'Planejar para hoje'}">${ic(t.hd===T?'starfill':'star')}</button>`:''}${lkOf('tk:'+t.id).filter(r=>lkItem(r)).length?lkBtn('tk',t.id):''}<details class="mnu"><summary class="x" aria-label="Mais ações: ${esc(t.t)}" title="Mais ações">${ic('dots')}</summary><div class="mm">${(waiting&&!blocked||blocked&&taskDependencyStatus(t)==='done')?taskResumeButton(t,'mi'):''}${ready?`<button class="mi" data-a="snooze" data-id="${t.id}">${ic('skip')}Adiar para amanhã</button>`:''}${!waiting&&!blocked?`<button class="mi" data-a="focus" data-id="${t.id}">${ic('play')}Iniciar foco (25 min)</button>`:''}${ready&&t.id&&!t.rc&&!t.bk?`<button class="mi" data-a="bulk-week-select" data-id="${esc(t.id)}">Selecionar para a semana</button>`:''}<button class="mi" data-a="tmv" data-id="${t.id}" data-n="-1">${ic('up')}Mover para cima</button><button class="mi" data-a="tmv" data-id="${t.id}" data-n="1">${ic('down')}Mover para baixo</button>${lkOf('tk:'+t.id).filter(r=>lkItem(r)).length?'':`<button class="mi" data-a="lkopen" data-id="tk:${t.id}">${ic('link')}Ligar a outro item</button>`}<button class="mi" data-a="ed" data-t="tk" data-id="${t.id}">${ic('edit')}Editar</button>${t.done&&t.rc?'':`<button class="mi" data-a="task-archive" data-id="${t.id}">Arquivar tarefa</button>`}<button class="mi dng" data-a="deltk" data-id="${t.id}">Excluir tarefa</button></div></details></div>${editing===t?tkForm(t):''}`}).join('')||emp('tk','Nenhuma tarefa por aqui.','Adicionar tarefa','data-a="focusform" data-id="#ftk"')}${pgMore('tk',L.length,60)}
+ const listHtml=`<div class="panel hero">${L.slice(0,pgN('tk',60)).map((t,i)=>{const waiting=taskWaiting(t),blocked=taskBlocked(t),ready=taskReady(t);return gh(L,i)+`<div class="item ${t.done?'done':''}${(t.sub||[]).length?' hs':''}" draggable="${!waiting&&!blocked}" data-dt="${t.id}" data-lid="tk:${t.id}"><input type="checkbox" class="chk" data-a="tog" data-id="${t.id}" ${t.done?'checked':''} ${blocked?'disabled':''} aria-label="Concluir"><div class="t">${esc(t.t)}<small>${tkMeta(t)}</small>${contextNotes('tk:'+t.id,[t])}${subs(t)}</div>${ready?`<button class="x" data-a="plan" data-id="${t.id}" aria-label="${t.hd===T?'Tirar do dia de hoje':'Planejar para hoje'}" title="${t.hd===T?'Tirar do dia de hoje':'Planejar para hoje'}">${ic(t.hd===T?'starfill':'star')}</button>`:''}${lkOf('tk:'+t.id).filter(r=>lkItem(r)).length?lkBtn('tk',t.id):''}<details class="mnu"><summary class="x" aria-label="Mais ações: ${esc(t.t)}" title="Mais ações">${ic('dots')}</summary><div class="mm">${(waiting&&!blocked||blocked&&taskDependencyStatus(t)==='done')?taskResumeButton(t,'mi'):''}${ready?`<button class="mi" data-a="snooze" data-id="${t.id}">${ic('skip')}Adiar para amanhã</button>`:''}${ready?`<button class="mi" data-a="focus" data-id="${t.id}">${ic('play')}Iniciar foco (25 min)</button>`:''}${ready&&t.id&&!t.rc&&!t.bk?`<button class="mi" data-a="bulk-week-select" data-id="${esc(t.id)}">Selecionar para a semana</button>`:''}<button class="mi" data-a="tmv" data-id="${t.id}" data-n="-1">${ic('up')}Mover para cima</button><button class="mi" data-a="tmv" data-id="${t.id}" data-n="1">${ic('down')}Mover para baixo</button>${lkOf('tk:'+t.id).filter(r=>lkItem(r)).length?'':`<button class="mi" data-a="lkopen" data-id="tk:${t.id}">${ic('link')}Ligar a outro item</button>`}<button class="mi" data-a="ed" data-t="tk" data-id="${t.id}">${ic('edit')}Editar</button>${t.done&&t.rc?'':`<button class="mi" data-a="task-archive" data-id="${t.id}">Arquivar tarefa</button>`}<button class="mi dng" data-a="deltk" data-id="${t.id}">Excluir tarefa</button></div></details></div>${editing===t?tkForm(t):''}`}).join('')||emp('tk','Nenhuma tarefa por aqui.','Adicionar tarefa','data-a="focusform" data-id="#ftk"')}${pgMore('tk',L.length,60)}
  ${S.tasks.some(t=>t.done&&!t.archived)?'<button class="pill" data-a="clear">Limpar concluídas</button>':''}</div>`;
  return `<div class="top"><div><span class="crumb">MEU HUB / TAREFAS</span><h1>Tarefas</h1></div></div>
  <details id="task-filters" class="task-filters"><summary>Visualização e filtros · ${wk?'Semana':'Lista'} · ${F.find(f=>f[0]===S.filter)?.[1]||'Todas'}${S.pf?' · '+esc(S.pf):''}</summary><div class="bar">${viewBtns}${F.map(f=>`<button class="pill ${S.filter===f[0]?'on':''}" data-a="filter" data-id="${f[0]}">${f[1]}</button>`).join('')}</div>${pjBar()}</details>
@@ -883,7 +910,11 @@ function dayView(){
  const actions=ALL.length?`<details class="day-actions"><summary>Ações dos compromissos do dia (${ALL.length})</summary>${ALL.map(e=>`<div class="item" data-day-action="${esc(e.id)}"><div class="t"><strong>${esc(e.t)}</strong><small>${esc(e.h)}${e.e?'–'+esc(e.e):''}${e.blk?' · Tarefa':''}</small></div>${e.blk?`<button class="pill" data-a="tog" data-id="${esc(e.id)}">${e.done?'Desmarcar':'Concluir'}</button><button class="pill" data-a="unbk" data-id="${esc(e.id)}">Tirar da agenda</button>`:`${lkBtn('ev',e.id)}<button class="pill" data-a="ed" data-t="ev" data-id="${esc(e.id)}" aria-label="Editar ${esc(e.t)}">Editar</button><button class="pill" data-a="delev" data-id="${esc(e.id)}" aria-label="Excluir ${esc(e.t)}">Excluir</button>`}</div>`).join('')}</details>`:'';
  return `<div class="dayw"><div>${actions}<div class="dayg"><div class="hrs">${rows}</div><div class="evl">${evh}${td?`<div class="nowl" style="top:${(nm-a*60)/60*HPX}px"><span class="now-time">Agora · ${nowH()}</span></div>`:''}</div></div></div>${planPanel(k)}</div>`;
 }
-const subs=t=>(t.sub||[]).map(s=>`<span class="sb ${s.done?'done':''}"><input type="checkbox" class="chk sm" data-a="stog" data-id="${t.id}" data-s="${s.id}" ${s.done?'checked':''} aria-label="Concluir etapa">${esc(s.t)}<button class="x" data-a="sprom" data-id="${t.id}" data-s="${s.id}" aria-label="Transformar etapa em tarefa" title="Transformar em tarefa">↗</button><button class="x" data-a="sdel" data-id="${t.id}" data-s="${s.id}" aria-label="Excluir etapa">×</button></span>`).join('')+`<input class="in sadd" data-sadd="${t.id}" placeholder="+ etapa" aria-label="Nova etapa">`;
+const taskStepBlocked=t=>taskPaused(t)||taskDependencyStops(taskDependencyStatus(t));
+const subs=t=>{
+ const disabled=taskStepBlocked(t)?'disabled':'';
+ return (t.sub||[]).map(s=>`<span class="sb ${s.done?'done':''}"><input type="checkbox" class="chk sm" data-a="stog" data-id="${t.id}" data-s="${s.id}" ${s.done?'checked':''} ${disabled} aria-label="Concluir etapa">${esc(s.t)}<button class="x" data-a="sprom" data-id="${t.id}" data-s="${s.id}" aria-label="Transformar etapa em tarefa" title="Transformar em tarefa">↗</button><button class="x" data-a="sdel" data-id="${t.id}" data-s="${s.id}" aria-label="Excluir etapa">×</button></span>`).join('')+`<input class="in sadd" data-sadd="${t.id}" placeholder="+ etapa" aria-label="Nova etapa">`;
+};
 const pjBar=()=>{const ps=[...new Set(S.tasks.map(t=>t.pj).filter(Boolean))],ch=(id,l,on)=>`<button class="pill ${on?'on':''}" data-a="pf" data-id="${esc(id)}">${esc(l)}</button>`;return `<datalist id="pjs">${ps.map(p=>`<option value="${esc(p)}">`).join('')}</datalist>${ps.length?`<div class="bar">${ch('','Todos os projetos',!S.pf)}${ps.map(p=>{const l=S.tasks.filter(t=>!taskPaused(t)&&t.pj===p);return ch(p,p+' ('+l.filter(t=>t.done).length+'/'+l.length+')',S.pf===p)}).join('')}</div>`:''}`};
 function nextDue(t){let x=new Date((t.due||T)+'T00:00');const od=x.getDate(),st=()=>{if(t.rc==='d')x=add(x,1);else if(t.rc==='w')x=add(x,7);else{x=new Date(x.getFullYear(),x.getMonth()+1,1);x.setDate(Math.min(od,new Date(x.getFullYear(),x.getMonth()+1,0).getDate()))}};do st();while(ds(x)<=T);return ds(x)}
 const FOCO=25,PAUSA=5;
@@ -907,7 +938,15 @@ function habitos(){
 }
 function habCard(){return `<div class="panel" data-card="habs"><h2>Hábitos de hoje</h2>${S.habits.length?S.habits.map(h=>`<div class="item"><input type="checkbox" class="chk" data-a="htog" data-id="${h.id}" data-d="${T}" ${h.log[T]?'checked':''} aria-label="${esc(h.n)}"><div class="t">${esc(h.n)}<small>${habitInfo(h)}</small></div></div>`).join(''):emp('hb','Crie hábitos diários, como beber água ou ler.','Novo hábito','data-v="habitos"')}</div>`}
 document.addEventListener('change',e=>{const c=e.target.closest&&e.target.closest('[data-a="stog"],[data-a="htog"]');if(!c)return;
- if(c.dataset.a==='stog'){const t=S.tasks.find(x=>x.id===c.dataset.id),s=t&&t.sub.find(x=>x.id===c.dataset.s);if(s)s.done=c.checked}
+ if(c.dataset.a==='stog'){
+  const t=S.tasks.find(x=>x.id===c.dataset.id),s=t?.sub?.find(x=>x.id===c.dataset.s);
+  if(!s||taskStepBlocked(t)){
+   c.checked=!!s?.done;c.disabled=true;
+   if(s)toast('Confira a situação da tarefa antes de concluir uma etapa.');
+   return;
+  }
+  s.done=c.checked;
+ }
  else{const h=S.habits.find(x=>x.id===c.dataset.id);if(h){if(c.checked)h.log[c.dataset.d]=1;else delete h.log[c.dataset.d]}}
  renderKeepDraft()});
 document.addEventListener('keydown',e=>{const i=e.target;if(e.key==='Enter'&&i.dataset&&i.dataset.sadd){e.preventDefault();const v=i.value.trim(),t=S.tasks.find(x=>x.id===i.dataset.sadd);if(v&&t){(t.sub=t.sub||[]).push({id:uid(),t:v,done:false});render();const n=document.querySelector('[data-sadd="'+t.id+'"]');if(n)n.focus()}}});

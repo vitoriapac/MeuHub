@@ -390,7 +390,7 @@ function render(opts){
  const oldTab=oldTabs?.querySelector('[aria-pressed="true"]')?.dataset.id,oldTabScroll=oldTabs?.scrollLeft||0;
  const taskOptionsOpen=$('#task-create-options')?.open;
  const oldRail=$('#agenda-week'),oldWeek=oldRail?{start:oldRail.dataset.start,scrollLeft:oldRail.scrollLeft}:null;
- const content=Q?busca():V[S.view]();
+ const content=readTaskDependencies(()=>Q?busca():V[S.view]());
  trashSweep();
  // A geração da tela também pode normalizar dados que fazem parte da gravação.
  if(opts?.commit&&!opts.commit())return false;
@@ -412,7 +412,8 @@ function render(opts){
  if(noteFiltersOpen&&$('[data-note-filters]'))$('[data-note-filters]').open=true;
  if(impRestOpen&&$('[data-imp-rest]'))$('[data-imp-rest]').open=true;
  if(txBulkOpen&&$('[data-tx-bulk]'))$('[data-tx-bulk]').open=true;
- renderMenu();refreshDailySummary();document.querySelectorAll('.nav[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view&&!Q));
+ readTaskDependencies(()=>{renderMenu();refreshDailySummary()});
+ document.querySelectorAll('.nav[data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===S.view&&!Q));
  pomoDraw();fillTags();updU();a11y(FK);lkDraw();flashEl();
  {const mn=$('#main');if(mn&&LV!==S.view){LV=S.view;mn.classList.remove('vin');void mn.offsetWidth;mn.classList.add('vin')}}
  if(sameView&&prevScroll>0&&Math.abs(window.scrollY-prevScroll)>4)window.scrollTo({top:prevScroll,behavior:'instant'});
@@ -475,7 +476,7 @@ for(const type of ['pointerup','pointercancel'])document.addEventListener(type,e
  // Deixe o clique terminar antes de alterar a posição das linhas da revisão semanal.
  if(items)setTimeout(()=>refreshWeeklyReviewItems(items),0);
 },true);
-const PAUSE_GUARD=new Set(['plan','review-plan','snooze','focus','fit','fitday','fit-propose','rtplan','rtdeadline','dash-done']);
+const PAUSE_GUARD=new Set(['plan','review-plan','snooze','fit','fitday','fit-propose','rtplan','rtdeadline','dash-done']);
 function readStepEpisode(r,d){
  r.season=r.season||1;
  r.episode=Math.max(0,(r.episode||0)+d);
@@ -905,7 +906,10 @@ const CLICK_ACTIONS={
  pf:(id)=>{S.pf=S.pf===id?'':id},
  sdel:(id,b)=>{const t=S.tasks.find(x=>x.id===id);t.sub=t.sub.filter(s=>s.id!==b.dataset.s)},
  sprom:(id,b)=>{const t=S.tasks.find(x=>x.id===id),s=t&&(t.sub||[]).find(x=>x.id===b.dataset.s);if(s){t.sub=t.sub.filter(x=>x.id!==s.id);const nid=uid(),nt={id:nid,t:s.t,done:!!s.done,dd:s.done?T:'',p:t.p||'m',due:t.due||'',pj:t.pj||'',tg:t.tg||'',mt:t.mt||''};S.tasks.splice(S.tasks.indexOf(t)+1,0,nt);lkSet('tk:'+t.id,'tk:'+nid,true);toast('Etapa transformada em tarefa e ligada à original')}},
- focus:(id)=>{S.fk={id,mode:'foco',run:true,end:Date.now()+FOCO*6e4,left:FOCO*6e4};askNotif()},
+ focus:(id)=>{
+  if(!taskReady(S.tasks.find(t=>t.id===id))){toast('Confira a situação da tarefa antes de iniciar foco.');return 'stop'}
+  S.fk={id,mode:'foco',run:true,end:Date.now()+FOCO*6e4,left:FOCO*6e4};askNotif();
+ },
  pp:()=>{const k=S.fk;if(!k)return 'stop';if(!taskReady(S.tasks.find(t=>t.id===k.id))){toast('A tarefa está pausada.');return 'stop'}if(k.run){k.left=k.end-Date.now();k.run=false}else{k.end=Date.now()+k.left;k.run=true}},
  ps:()=>{S.fk=null},
  lc:(id)=>{S.lc=id},

@@ -270,8 +270,10 @@ function lixeira(){
 const remCfg=()=>Object.assign({on:true,tk:true,fat:true,hab:true,fd:2,hh:'09:00'},S.rem||{});
 function attention(){
  const R=remCfg(),o=[],tm=ds(add(today,1));
- if(R.tk){S.tasks.filter(t=>taskReady(t)&&t.due&&t.due<=tm).sort((a,b)=>a.due.localeCompare(b.due)).forEach(t=>o.push({k:'tk',u:t.due<T?0:t.due===T?1:2,t:t.t,id:t.id,d:t.due,s:t.due<T?'Atrasada desde '+fmt(t.due):t.due===T?'Vence hoje':'Vence amanhã',v:'tarefas'}))}
- if(R.tk)waitingTasks(true).forEach(t=>o.push({k:'tk',u:2,t:t.t,id:t.id,d:t.waitReviewDate,s:'Revisar espera: '+(t.waitFor||'aguardando retorno'),sig:t.waitReviewDate+'|'+(t.waitFor||''),v:'tarefas'}));
+ if(R.tk)readTaskDependencies(()=>{
+  S.tasks.filter(t=>t.due&&t.due<=tm&&taskReady(t)).sort((a,b)=>a.due.localeCompare(b.due)).forEach(t=>o.push({k:'tk',u:t.due<T?0:t.due===T?1:2,t:t.t,id:t.id,d:t.due,s:t.due<T?'Atrasada desde '+fmt(t.due):t.due===T?'Vence hoje':'Vence amanhã',v:'tarefas'}));
+  waitingTasks(true).forEach(t=>o.push({k:'tk',u:2,t:t.t,id:t.id,d:t.waitReviewDate,s:'Revisar espera: '+(t.waitFor||'aguardando retorno'),sig:t.waitReviewDate+'|'+(t.waitFor||''),v:'tarefas'}));
+ });
  const conflicts=[T,tm].flatMap(d=>{const events=evOn(d).filter(e=>e.e&&mm(e.e)>mm(e.h)&&(d!==T||mm(e.e)>mm(nowH()))),pairs=[];events.forEach((a,i)=>events.slice(i+1).forEach(b=>{if(mm(a.h)<mm(b.e)&&mm(b.h)<mm(a.e))pairs.push({k:'conflict',u:1,id:a.id,d,t:a.t,s:'Conflito em '+fmt(d)+': '+a.h+'–'+a.e+' com '+b.t+' ('+b.h+'–'+b.e+')',sig:[a.id,a.h,a.e,b.id,b.h,b.e].join('|'),v:'agenda'})}));return pairs});o.push(...conflicts);
  if(R.fat){const cf=cashFlow({days:14,fac:'',vary:false});if(cf&&cf.firstNeg)o.push({k:'sal',u:1,t:cf.firstNeg.d===T?'Saldo negativo hoje':'Saldo previsto fica negativo',s:(cf.firstNeg.d===T?'Hoje':'Em '+fmt(cf.firstNeg.d))+' ('+BRL(cf.firstNeg.v)+'). Estimativa para 14 dias, para todas as contas não cartão, com lançamentos previstos, contas fixas e faturas; confira possíveis duplicidades e gastos não cadastrados.',v:'financas'})}
  if(R.fat){dues(+R.fd).filter(x=>x.k==='card'||x.k==='bill').forEach(x=>{const dd=mDays(x.d);o.push({k:x.k,u:dd<=0?1:2,t:(x.k==='card'?'':'Conta: ')+x.t,id:x.id,s:(dd===0?'Vence hoje':dd===1?'Vence amanhã':'Vence em '+dd+' dias')+' · '+BRL(x.v)+' previsto · '+(x.account||'Conta de pagamento não informada'),card:x.k==='card'?x:null,v:'financas'})})}
@@ -362,8 +364,8 @@ const fdur=m=>m<60?m+' min':(m%60?Math.floor(m/60)+'h'+String(m%60).padStart(2,'
 const capM=()=>Math.round((+S.cap||8)*60);
 function taskMinutes(t){const minutes=Number(t.dur);return Number.isSafeInteger(minutes)&&minutes>0?minutes:30}
 const blkEnd=t=>hm(Math.min(1439,mm(t.bk.h)+taskMinutes(t)));
-const blocksOn=k=>S.tasks.filter(t=>t.bk?.d===k&&(t.done?!taskPaused(t):taskReady(t))).map(t=>({id:t.id,t:t.t,h:t.bk.h,e:blkEnd(t),blk:1,done:t.done}));
-const plannedWithoutBlock=k=>S.tasks.filter(t=>taskReady(t)&&t.bk?.d!==k&&t.hd===k);
+const blocksOn=k=>readTaskDependencies(()=>S.tasks.filter(t=>t.bk?.d===k&&(t.done?!taskPaused(t):taskReady(t))).map(t=>({id:t.id,t:t.t,h:t.bk.h,e:blkEnd(t),blk:1,done:t.done})));
+const plannedWithoutBlock=k=>readTaskDependencies(()=>S.tasks.filter(t=>t.hd===k&&t.bk?.d!==k&&taskReady(t)));
 function dayLoad(k,{events=evOn(k),blocks=blocksOn(k),planned=plannedWithoutBlock(k)}={}){
  const iv=[...events,...blocks].map(sp).sort((a,b)=>a[0]-b[0]);let tot=0,c=null;
  iv.forEach(([s,f])=>{if(c&&s<=c[1])c[1]=Math.max(c[1],f);else{if(c)tot+=c[1]-c[0];c=[s,f]}});if(c)tot+=c[1]-c[0];
@@ -380,31 +382,33 @@ function autoSlot(k,dur,skip,{windows=windowsFor(k),busy,min}={}){
 function weeklyTaskChoices(){
  const counts=new Map();
  for(const t of S.tasks)counts.set(t.id,(counts.get(t.id)||0)+1);
- return S.tasks.map(t=>{
+ return readTaskDependencies(()=>S.tasks.map(t=>{
   const dependency=taskDependencyStatus(t);
   const status=t.done?'Concluída':taskPaused(t)?'Arquivada':taskDependencyStops(dependency)?TASK_DEPENDENCY_LABELS[dependency]:taskWaiting(t)?'Aguardando retorno':'';
   const reason=status||(
    t.rc?'Recorrente':t.bk?'Horário fixo':typeof t.id!=='string'||!t.id?'Sem identificador':
    counts.get(t.id)>1?'Identificador duplicado':'');
   return {t,reason};
- });
+ }));
 }
 const weeklyEarliestDate=now=>ds(now)>T?ds(now):T;
 const weeklyStartMinute=now=>now.getHours()*60+now.getMinutes()+Number(!!(now.getSeconds()||now.getMilliseconds()));
 function weeklyPlanSource(date,ids,now){
  const earliest=weeklyEarliestDate(now);
  if(!date||!projectDate(date)||date<earliest)return null;
- const eligible=new Map(weeklyTaskChoices().filter(x=>!x.reason).map(({t})=>[t.id,t]));
- const items=ids.map(id=>eligible.get(id));
- if(!items.length||items.some(t=>!t)||new Set(ids).size!==ids.length)return null;
- const start=new Date(date+'T12:00');
- if(!projectDate(ds(add(start,6))))return null;
- const days=Array.from({length:7},(_,i)=>{
-  const date=ds(add(start,i)),windows=windowsFor(date),events=evOn(date),blocks=blocksOn(date),planned=plannedWithoutBlock(date);
-  return {date,windows,events,blocks,planned,...dayLoad(date,{events,blocks,planned})};
+ return readTaskDependencies(()=>{
+  const eligible=new Map(weeklyTaskChoices().filter(x=>!x.reason).map(({t})=>[t.id,t]));
+  const items=ids.map(id=>eligible.get(id));
+  if(!items.length||items.some(t=>!t)||new Set(ids).size!==ids.length)return null;
+  const start=new Date(date+'T12:00');
+  if(!projectDate(ds(add(start,6))))return null;
+  const days=Array.from({length:7},(_,i)=>{
+   const date=ds(add(start,i)),windows=windowsFor(date),events=evOn(date),blocks=blocksOn(date),planned=plannedWithoutBlock(date);
+   return {date,windows,events,blocks,planned,...dayLoad(date,{events,blocks,planned})};
+  });
+  const signature=JSON.stringify({cap:S.cap,days,items});
+  return {days,items,signature};
  });
- const signature=JSON.stringify({cap:S.cap,days,items});
- return {days,items,signature};
 }
 function distributeWeek({days,items},now){
  const dateNow=weeklyEarliestDate(now),clockDate=ds(now),min=weeklyStartMinute(now);
