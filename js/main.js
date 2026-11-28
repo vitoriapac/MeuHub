@@ -139,6 +139,7 @@ function favoriteQueryClick(button,id,event,action){
  const item=state.items.find(x=>x.id===id);
  let message='';
  if(action==='favorite-query-apply'&&item){
+  if(stateStorageOwner()===null){status.textContent='Os dados locais ou a conta mudaram. Reabra o Meu Hub para conferir.';return}
   const problem=favoriteFilterProblem(domain,item.filters);
   if(problem){status.textContent=problem+' Os filtros atuais foram mantidos.';return}
   applyFavoriteFilters(domain,item.filters);renderKeepDraft();
@@ -501,11 +502,12 @@ function renderKeepDraft(opts,submittedForm){
    if(f.id==='ffin')return {key:key(f),values,financeOptions:{
     advanced:f.classList.contains('advo'),applySame:f.elements.applySame?.checked,invoiceField:f.querySelector('input[type=hidden][name=invoice]')
    }};
+   if(f.id==='bulk-week')return {key:key(f),values,weeklyPlan:{ids:new Set(selectedBulkTasks(f)),hadPreview:weeklyPreviews.has(f)}};
    if(f.id!=='ftk-edit')return {key:key(f),values};
    const changed=[...f.querySelectorAll('[name=blockedBy]')].some(x=>x.checked!==x.defaultChecked);
    return {key:key(f),values,blockedBy:changed?new FormData(f).getAll('blockedBy'):null,before:f.dataset.taskDependencyBefore};
   })
-  .filter(x=>x.key&&(x.values.length||x.blockedBy||x.weekdays||x.financeOptions)):[];
+  .filter(x=>x.key&&(x.values.length||x.blockedBy||x.weekdays||x.financeOptions||x.weeklyPlan)):[];
  render(opts);
  forms.forEach(d=>{
   const f=[...document.querySelectorAll('#main form')].find(x=>key(x)===d.key);
@@ -519,6 +521,11 @@ function renderKeepDraft(opts,submittedForm){
    if(dateText!==undefined&&x._dtText){x._dtText.value=dateText;x._dtText.dispatchEvent(new Event('input'))}
   }
   if(d.weekdays)f.querySelectorAll('[name=weekday]').forEach(x=>{x.checked=d.weekdays.includes(x.value)});
+  if(d.weeklyPlan){
+   const {ids,hadPreview}=d.weeklyPlan;
+   f.querySelectorAll('[name=task]:not(:disabled)').forEach(x=>{x.checked=ids.has(x.value)});
+   if(hadPreview&&f.elements.date)clearWeeklyPreview(f,'A prévia anterior foi encerrada. Gere uma nova prévia.');
+  }
   if(f.querySelector('[data-habit-weekdays]'))habitUpdateWeekdays(f);
   if(f.dataset.projectEdit)updateProjectDateFields(f);
   if(d.financeOptions){

@@ -925,6 +925,59 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.deepStrictEqual(r.inline,['all',true,'Edição em andamento',1]);
       assert.strictEqual(r.original,'Título original');assert.deepStrictEqual(r.saved,['Edição em andamento','a']);
     }],
+    ['consultas favoritas mantêm os filtros e os dados gravados por outra aba', async () => {
+      await fresh();await login('A');
+      const results=await ev(`(()=>{
+        S.tasks=[{id:'task-a',t:'Tarefa A'}];S.filter='all';S.fkd='';NQ='';
+        return [['tarefas','tarefas',{status:'open'}],['notas','notas',{search:'consulta'}],['lanc','financas',{kind:'out'}]].map(([domain,view,filters])=>{
+          S.view=view;S.ftab='lanc';S.fvw='mes';
+          const before=currentFavoriteFilters(domain);
+          writeLocalDraft(localDraftKey('favorite-queries',domain),[{id:'favorite',name:'Filtro salvo',filters:{...before,...filters}}]);
+          render();
+          const stored=localStorage.getItem('hub-v1'),external=JSON.parse(stored);
+          external.tasks.push({id:'task-b',t:'Tarefa B gravada pela outra aba'});
+          localStorage.setItem('hub-v1',JSON.stringify(external));
+          const panel=$('[data-favorite-queries]');panel.closest('details').open=true;
+          panel.querySelector('[data-a=favorite-query-apply]').click();
+          const result={domain,notice:$('[data-favorite-query-status]').textContent,
+            before,after:currentFavoriteFilters(domain),tasks:JSON.parse(localStorage.getItem('hub-v1')).tasks.map(t=>t.id)};
+          localStorage.setItem('hub-v1',stored);
+          return result;
+        });
+      })()`);
+      for(const result of results){
+        assert.deepStrictEqual(result.tasks,['task-a','task-b'],result.domain);
+        assert.deepStrictEqual(result.after,result.before,result.domain);
+        assert.match(result.notice,/dados locais ou a conta mudaram.*reabra/i,result.domain);
+      }
+    }],
+    ['consultas favoritas preservam a seleção e a data da distribuição semanal', async () => {
+      await fresh();await login('A');
+      const result=await ev(`(()=>{
+        const start=ds(add(today,2));
+        S.view='tarefas';S.tmode='list';S.filter='all';S.pf='';S.cap=8;S.availability={};
+        S.tasks=[{id:'house',t:'Conferir orçamento',pj:'Casa'},{id:'work',t:'Fazer planilha',pj:'Trabalho'},
+          {id:'complete',t:'Tarefa que deixou de estar disponível',pj:'Casa'}];
+        writeLocalDraft(localDraftKey('favorite-queries','tarefas'),[{id:'favorite',name:'Projeto Casa',filters:{status:'open',project:'Casa'}}]);
+        render();
+        const select=$('[data-a=bulk-week-select][data-id=house]');select.closest('details').open=true;select.click();
+        const original=$('#bulk-week');original.querySelector('[value=work]').checked=true;original.querySelector('[value=complete]').checked=true;
+        dtSet(original.elements.date,start);original.requestSubmit();
+        const hadPreview=!original.querySelector('[data-a=bulk-week-apply]').hidden;
+        S.tasks.find(t=>t.id==='complete').done=true;
+        $('#task-filters').open=true;$('[data-a=favorite-query-apply]').click();
+        const current=$('#bulk-week');
+        return {start,hadPreview,selected:selectedBulkTasks(current),date:current.elements.date.value,open:current.closest('details').open,
+          previewHidden:current.querySelector('[data-a=bulk-week-apply]').hidden,previewEmpty:!current.querySelector('[data-bulk-preview]').textContent,
+          notice:current.querySelector('[data-week-plan-status]').textContent,filter:S.filter,project:S.pf,
+          workHidden:!$('[data-lid="tk:work"]'),completedExcluded:!current.querySelector('[value=complete]')};
+      })()`);
+      assert.ok(result.hadPreview&&result.open&&result.previewHidden&&result.previewEmpty&&result.workHidden&&result.completedExcluded);
+      assert.deepStrictEqual(result.selected,['house','work']);
+      assert.strictEqual(result.date,result.start);
+      assert.deepStrictEqual([result.filter,result.project],['open','Casa']);
+      assert.match(result.notice,/gere uma nova prévia/i);
+    }],
     ['arquivar tarefa ou meta encerra a edição de tarefas pausadas', async () => {
       await fresh();await login('A');
       const result=await ev(`(()=>{
