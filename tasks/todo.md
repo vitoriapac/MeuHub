@@ -12,7 +12,7 @@ Plano: [plan.md](plan.md). Autorização: seguir todas as recomendações de 27/
 - [x] T8 Consultas favoritas: filtros e referências removidas, por UID.
 - [x] T9 CI: detectar colisões globais sem executar scripts do aplicativo.
 - [x] T10 Suítes completas, documentação, atualização da PWA e inspeção visual.
-- [ ] T10 Revisão final independente.
+- [x] T10 Revisão final independente aprovada após as correções do commit `5de3f6b`.
 - [ ] Ensaio com aparelhos físicos e Firebase real (execução condicionada a ambientes exclusivos de teste disponíveis).
 
 ## Validação da integração em 28/11/2026
