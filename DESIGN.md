@@ -248,6 +248,7 @@ A linguagem é de **cantos generosos e pílulas**. Quanto maior a superfície, m
 
 ### Navigation
 - **Desktop:** menu lateral com grupos (Planejar, Registrar, Dinheiro, Sistema) em rótulos de 0,875rem maiúsculos, que podem ser recolhidos. Cada item tem ícone e nome, 1rem.
+- **Ícones da navegação:** cada destino tem uma silhueta própria. O mesmo destino conserva seu ícone no menu lateral, na barra móvel, em Mais e na paleta de comandos. Ícones e rótulos usam a mesma coluna de alinhamento; contadores ficam à direita.
 - **Item ativo:** fundo Lilás de Assinatura e texto branco, cantos de 12px.
 - **Estilos:** "suave" (o padrão, com o menu levemente tingido pelo acento) ou "forte" (o menu inteiro na cor do acento).
 - **Celular:** barra de abas embaixo; a aba ativa ganha o fundo de acento (Lilás de Assinatura no claro, Névoa Lilás no escuro).
