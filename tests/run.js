@@ -1839,6 +1839,78 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
 
+    ['Planejamento financeiro usa saldo livre, data do extrato, calendário, simulação e modelos', async () => {
+      await fresh(); await login('A');
+      const result=await ev(`(()=>{
+        const F=finInit(),yesterday=ds(add(today,-1)),due=ds(add(today,2)),payday=ds(add(today,4));
+        F.acc=[{id:'main',n:'Principal',ty:'cc',ini:1000},{id:'other',n:'Outra conta',ty:'cc',ini:0}];
+        F.primary='main';
+        F.tx=[
+          {id:'reserve',k:'iv',ac:'main',investAccount:'main',investGoal:'reserve',investOp:'aporte',d:T,t:'Reserva',v:100,cat:'Reserva'},
+          {id:'bill',k:'out',ac:'main',d:due,t:'Conta programada',cat:'Outros',v:200},
+          {id:'pay',k:'in',ac:'main',d:payday,t:'Salário',cat:'Receita',v:500},
+          {id:'earmark',k:'tr',ac:'main',to:'other',investAccount:'other',investGoal:'reserve',investOp:'aporte',d:ds(add(today,5)),t:'Aporte futuro',cat:'Reserva',v:50}
+        ];
+        S.view='financas';S.fvw='mes';S.ftab='geral';render();
+        const overview=nextIncomePanel().includes(BRL(700)+'</strong> livres');
+        const calendar=$('#commitment-calendar').textContent;
+        const scheduled=calendar.includes('Conta programada')&&calendar.includes('Aporte futuro')&&calendar.includes('maior total previsto');
+        S.ftab='contas';render();
+        const form=$('[data-statement-balance=main]');
+        dtSet(form.elements.date,yesterday);form.elements.balance.value='970';form.requestSubmit();
+        const comparison=statementComparison(finInit(),F.acc[0],yesterday,970);
+        $('[data-a=statement-review]').click();
+        const cutoff=financeReviewState().cutoff===yesterday&&financeReviewRows(financeReviewState()).length===0;
+        S.ftab='analise';S.fmo=0;S.fac='';render();
+        const stress=$('#cash-stress-form');stress.elements.amount.value='900';stress.requestSubmit();
+        const stressResult=$('[data-cash-stress-result]').textContent;
+        const simulated=stressResult.includes(datePt(due))&&stressResult.includes(BRL(200))&&F.tx.length===4;
+        const later=ds(add(today,5));
+        F.tx.push({id:'large-bill',k:'out',ac:'main',d:later,t:'Conta extra',cat:'Outros',v:1180});
+        stress.elements.scenario.value='delay';syncCashStressFields(stress);stress.requestSubmit();
+        const delayed=$('[data-cash-stress-result]').textContent.includes(BRL(530));
+        stress.elements.scenario.value='contribution';syncCashStressFields(stress);
+        stress.elements.amount.value='30';stress.requestSubmit();
+        const reduced=$('[data-cash-stress-result]').textContent.includes('permanece suficiente');
+        F.tx.pop();
+        S.ftab='lanc';render();
+        const template=$('#finance-template-form');
+        template.elements.name.value='Transferir para outra conta';template.elements.kind.value='transfer';
+        template.elements.from.value='main';template.elements.to.value='other';template.requestSubmit();
+        $('[data-a=finance-template-use]').click();
+        const capture=$('#ffin');
+        const prefilled=capture.elements.k.value==='tr'&&capture.elements.ac.value==='main'&&capture.elements.to.value==='other'&&
+         !capture.elements.v.value&&capture.elements.d.value===T&&F.tx.length===4;
+        const investmentTemplate=$('#finance-template-form');
+        investmentTemplate.elements.name.value='Aportar na reserva';
+        investmentTemplate.elements.from.value='main';investmentTemplate.elements.to.value='';
+        investmentTemplate.elements.goal.value='reserve';investmentTemplate.requestSubmit();
+        const id=financeTemplates().find(t=>t.name==='Aportar na reserva').id;
+        document.querySelector('[data-a=finance-template-use][data-id="'+id+'"]').click();
+        const investment=$('#tx-new [data-fin-invest-move]');
+        const linked=investment.elements.op.value==='aporte'&&investment.elements.goal.value==='reserve'&&
+         investment.elements.account.value==='main'&&!investment.elements.v.value&&F.tx.length===4;
+        return {overview,scheduled,comparison,cutoff,simulated,delayed,reduced,prefilled,linked};
+      })()`);
+      assert.deepEqual(result,{overview:true,scheduled:true,comparison:{ledger:1000,bank:970,difference:-30},cutoff:true,simulated:true,delayed:true,reduced:true,prefilled:true,linked:true});
+    }],
+    ['Controles de planejamento financeiro cabem em 320 px quando expandidos', async () => {
+      await fresh(); await login('A');
+      await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:760,deviceScaleFactor:1,mobile:true});
+      try{
+        const overflow=await ev(`(()=>{
+          S.view='financas';S.fvw='mes';S.fin.primary='main';
+          const selectors={geral:'#commitment-calendar',contas:'#statement-main',analise:'#cash-stress',lanc:'#finance-templates'};
+          return Object.entries(selectors).flatMap(([tab,selector])=>{
+            S.ftab=tab;render();const panel=document.querySelector(selector);
+            for(let current=panel;current;current=current.parentElement?.closest('details'))current.open=true;
+            panel.querySelectorAll('details').forEach(d=>d.open=true);
+            return document.documentElement.scrollWidth>innerWidth+1?[tab]:[];
+          });
+        })()`);
+        assert.deepEqual(overflow,[]);
+      }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
     ['Investimentos da reserva preservam caixa, posição e conciliação', async () => {
       await fresh(); await login('A');
       const result=await ev(`(()=>{
@@ -4688,9 +4760,11 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         document.querySelector('[data-a="impgo"]').click();
 
         S.ftab='contas';render();
-        const hasAccRecBtn=!!document.querySelector('[data-a="reconcile-acc"][data-id="main"]');
+        const adjustment=document.querySelector('[data-statement-adjust="main"]');
+        const hasAccRecBtn=!!adjustment;
         const balBeforeRec=r2(bal(S.fin.acc[0]));
-        document.querySelector('[data-a="reconcile-acc"][data-id="main"]').click();
+        adjustment.elements.confirm.checked=true;
+        adjustment.requestSubmit();
         const balAfterRec=r2(bal(S.fin.acc[0]));
 
         const subAtt=attention().find(x=>x.k==='sub'&&x.id==='r1');
@@ -4728,7 +4802,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         };
       })()`);
       assert.strictEqual(r.metaBank.fin, 727.94);
-      assert.ok(r.hasRecOpt);
+      assert.equal(r.hasRecOpt,false);
       assert.ok(r.hasAccRecBtn);
       assert.notStrictEqual(r.balBeforeRec, 727.94);
       assert.strictEqual(r.balAfterRec, 727.94);

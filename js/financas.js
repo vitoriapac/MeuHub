@@ -577,13 +577,220 @@ const catOpts=sel=>`<option value="">Categoria automática</option>${FC.map(c=>`
 const accOpts=sel=>S.fin.acc.map(a=>`<option value="${a.id}" ${sel===a.id?'selected':''}>${esc(a.n)}</option>`).join('');
 function accountEdit(a){const card=a.ty==='card';return `${!card?`<button class="pill" data-a="primaryacc" data-id="${esc(a.id)}" aria-pressed="${finInit().primary===a.id}">${finInit().primary===a.id?'Conta principal':'Definir como principal'}</button>`:''}<details id="fin-edit-account-${esc(a.id)}"><summary>Editar ${card?'cartão':'conta'}</summary><form class="bar" data-acc-edit="${esc(a.id)}"><label class="lb">Nome<input class="in" name="n" value="${esc(a.n)}" required></label>${card?`<label class="lb">Limite<input data-fin-private class="in" name="lim" type="number" min="0" step="0.01" value="${+a.lim||0}"></label><label class="lb">Fecha dia<input class="in" name="close" type="number" min="1" max="31" value="${+a.close||28}" required></label><label class="lb">Vence dia<input class="in" name="due" type="number" min="1" max="31" value="${+a.due||10}" required></label><p class="empty">Mudar as datas altera o cálculo das faturas. Se houver pagamentos associados, o dia de fechamento fica protegido.</p><p class="empty" data-account-impact aria-live="polite"></p><label><input type="checkbox" name="confirm"> Confirmei o impacto da alteração nas datas</label>`:''}<button class="pill">Salvar conta</button></form></details>`}
 function accountImpact(f){const a=finInit().acc.find(x=>x.id===f.dataset.accEdit),el=f.querySelector('[data-account-impact]');if(!a||!el)return;const close=+f.elements.close.value,due=+f.elements.due.value;if(!Number.isInteger(close)||close<1||close>31||!Number.isInteger(due)||due<1||due>31){el.textContent='Informe dias entre 1 e 31 para ver a prévia.';return}const before=invoice(a),after=invoice({...a,close,due});el.textContent=`Fatura do mês selecionado: ${BRL(before.tot)} (vence ${fmt(before.due)}) → ${BRL(after.tot)} (vence ${fmt(after.due)}).`}
+
+
+function financeTemplates(){
+ const stored=readLocalDraft(localDraftKey('finance-templates'));
+ return Array.isArray(stored)?stored.filter(t=>t&&typeof t.id==='string'&&typeof t.name==='string'):[];
+}
+function templateAccounts(selected=''){
+ return finInit().acc.filter(a=>a.ty!=='card').map(a=>`<option value="${esc(a.id)}" ${a.id===selected?'selected':''}>${esc(a.n)}</option>`).join('');
+}
+function financeTemplatePanel(){
+ const entries=financeTemplates(),goals=finInit().goals;
+ return `<details id="finance-templates"><summary>Modelos de movimentação</summary>
+ ${entries.map(t=>`<div class="item"><button class="pill" data-a="finance-template-use" data-id="${esc(t.id)}">${esc(t.name)}</button><button class="x" data-a="finance-template-remove" data-id="${esc(t.id)}" aria-label="Excluir modelo ${esc(t.name)}">×</button></div>`).join('')}
+ <details><summary>Criar modelo</summary><form class="bar" id="finance-template-form">
+ <label class="lb">Nome<input class="in" name="name" maxlength="80" required></label>
+ <label class="lb">Tipo<select class="in" name="kind"><option value="invest">Aporte</option><option value="transfer">Transferência</option></select></label>
+ <label class="lb">Origem<select class="in" name="from">${templateAccounts()}</select></label>
+ <label class="lb">Destino<select class="in" name="to"><option value="">Fora das contas cadastradas</option>${templateAccounts()}</select></label>
+ <label class="lb">Meta do aporte<select class="in" name="goal"><option value="">Sem meta</option><option value="reserve">Reserva de emergência</option>${goals.filter(g=>!g.res).map(g=>`<option value="${esc(g.id)}">${esc(g.n)}</option>`).join('')}</select></label>
+ <button class="pill">Salvar modelo</button></form><p class="empty">Os modelos são guardados neste aparelho. O valor e a data são preenchidos a cada lançamento.</p></details></details>`;
+}
+function validateFinanceTemplate(t){
+ const F=finInit(),valid=id=>F.acc.some(a=>a.id===id&&a.ty!=='card');
+ return ['invest','transfer'].includes(t.kind)&&valid(t.from)&&(!t.to||valid(t.to))&&
+  (t.kind==='transfer'?!!t.to&&t.from!==t.to:!t.goal||t.goal==='reserve'||F.goals.some(g=>g.id===t.goal));
+}
+function updateFinanceTemplate(id,values){
+ const list=financeTemplates(),key=localDraftKey('finance-templates');
+ if(values){
+  const entry={id:uid(),name:values.name.trim(),kind:values.kind,from:values.from,to:values.to,goal:values.kind==='invest'?values.goal:''};
+  if(!entry.name||entry.name.length>80||!validateFinanceTemplate(entry)){
+   toast('Confira o nome e as contas do modelo. Para transferir, escolha duas contas diferentes.');return 'stop';
+  }
+  list.push(entry);
+ }
+ if(!writeLocalDraft(key,values?list:list.filter(x=>x.id!==id)))toast('O modelo só ficará disponível enquanto esta página estiver aberta.');
+}
+function useFinanceTemplate(id){
+ const t=financeTemplates().find(x=>x.id===id);
+ if(!t||!validateFinanceTemplate(t)){toast('Uma conta ou meta do modelo foi removida. Crie um novo modelo.');return}
+ const capture=document.querySelector('#tx-new');
+ if(!capture)return;
+ capture.open=true;
+ const investment=t.kind==='invest';
+ const form=capture.querySelector(investment?'[data-fin-invest-move]':'#ffin');
+ if(!form)return;
+ if(investment){
+  form.closest('details').open=true;
+  form.elements.op.value='aporte';
+  const reserve=finInit().goals.find(g=>g.res);
+  form.elements.goal.value=t.goal==='reserve'&&reserve?reserve.id:t.goal;
+  form.elements.account.value=t.from;
+  form.elements.position.value=t.to;
+  form.elements.covered.checked=false;
+ }else{
+  form.className='bar ktr advo';
+  form.elements.k.value='tr';
+  form.elements.ac.value=t.from;
+  form.elements.to.value=t.to;
+  form.querySelector('[name=invoice]')?.remove();
+  trValid(form);
+ }
+ form.elements.t.value=t.name;
+ form.elements.v.value='';
+ dtSet(form.elements.d,T);
+ form.elements.v.focus();
+}
+function statementComparison(F,account,date,bank){
+ const archived=F.archives.some(entry=>Number(entry.year)>=Number(date.slice(0,4)));
+ if(archived)return null;
+ const scope=new Set([account.id]);
+ const ledger=centsOf(account.ini)+F.tx.reduce((sum,t)=>sum+(t.d<=date?centsOf(cashDelta(t,scope)):0),0);
+ return {ledger:ledger/100,bank,difference:(centsOf(bank)-ledger)/100};
+}
+function statementBalancePanel(F,account){
+ const valid=typeof account.stmtDate==='string'&&Number.isFinite(account.stmtFin);
+ const comparison=valid?statementComparison(F,account,account.stmtDate,account.stmtFin):null;
+ return `<details id="statement-${esc(account.id)}"><summary>Conferir saldo com extrato</summary>
+ ${comparison?`<p>${datePt(account.stmtDate)} · Banco ${BRL(comparison.bank)} · MeuHub ${BRL(comparison.ledger)} · Diferença ${BRL(comparison.difference)}</p>
+ ${comparison.difference?`<button class="pill" data-a="statement-review" data-id="${esc(account.id)}">Conferir lançamentos até essa data</button>
+ <form class="bar" data-statement-adjust="${esc(account.id)}"><label><input type="checkbox" name="confirm" required> Conferi o extrato e quero ajustar o saldo inicial em ${BRL(comparison.difference)}</label><input type="hidden" name="date" value="${esc(account.stmtDate)}"><input type="hidden" name="difference" value="${comparison.difference}"><button class="pill" data-statement-adjust-submit type="submit" data-id="${esc(account.id)}">Ajustar saldo inicial</button></form>`:'<p>Os saldos conferem.</p>'}`:
+ valid?'<p>Restaure os anos arquivados que afetam a data antes de comparar.</p>':'<p>Informe o saldo final e a data de encerramento do extrato.</p>'}
+ <form class="bar" data-statement-balance="${esc(account.id)}">
+ <label class="lb">Data do saldo<input class="in" name="date" type="date" max="${T}" value="${valid?esc(account.stmtDate):Number.isFinite(account.stmtFin)?'':T}" required></label>
+ <label class="lb">Saldo final do banco<input class="in" name="balance" data-fin-private inputmode="decimal" value="${Number.isFinite(account.stmtFin)?esc(account.stmtFin):''}" required></label>
+ <button class="pill">Comparar saldos</button></form></details>`;
+}
+function saveStatementBalance(form,values){
+ const F=finInit(),account=F.acc.find(a=>a.id===form.dataset.statementBalance&&a.ty!=='card');
+ const amount=num(values.balance),date=pdate(values.date,'ymd');
+ if(!account||date!==values.date||date>T||!Number.isSafeInteger(Math.round(amount*100))){
+  toast('Informe a data do extrato e um saldo válido.');return 'stop';
+ }
+ account.stmtDate=date;
+ account.stmtFin=r2(amount);
+}
+function adjustStatementBalance(form,values){
+ const F=finInit(),a=F.acc.find(a=>a.id===form.dataset.statementAdjust&&a.ty!=='card');
+ const comparison=a&&a.stmtDate===values.date&&statementComparison(F,a,values.date,a.stmtFin);
+ if(!values.confirm||!comparison||comparison.difference!==Number(values.difference)){
+  toast('O saldo mudou. Abra a comparação atual antes de ajustar.');return 'stop';
+ }
+ const before=a.ini;
+ a.ini=r2((+a.ini||0)+comparison.difference);
+ if(!save()){a.ini=before;toast('Não foi possível salvar o ajuste.');return 'stop'}
+ toast('Saldo inicial ajustado.');
+}
+function openStatementReview(id){
+ const a=finInit().acc.find(x=>x.id===id);
+ if(!a||!a.stmtDate||!statementComparison(finInit(),a,a.stmtDate,a.stmtFin))return;
+ const month=a.stmtDate.slice(0,7);
+ FED=null;
+ S.view='financas';S.ftab='lanc';S.fvw='mes';S.fac=id;S.fcat='';S.fkd='';FQ='';FTAG='';FRECON='pending';
+ S.fmo=(+month.slice(0,4)-today.getFullYear())*12+Number(month.slice(5))-1-today.getMonth();
+ ANALYSIS_CUT=a.stmtDate;
+ financeReviewStart(month,id,a.stmtDate);
+ saveUI();
+ render();
+}
+function commitmentCalendar(account,expenses){
+ const id=account?.id||'',end=ds(add(today,30));
+ const transfers=finInit().tx.filter(t=>t.d>T&&t.d<=end&&t.investOp==='aporte'&&['tr','iv'].includes(t.k))
+  .map(t=>({d:t.d,t:t.t,v:t.v,k:'investment',txid:t.id,ac:t.ac,to:t.to,account:accName(t.ac)}));
+ const scoped=expenses.concat(transfers).filter(e=>!id||e.ac===id||e.to===id).sort((a,b)=>a.d.localeCompare(b.d));
+ const weeks=new Map();
+ for(const e of scoped){
+  const date=new Date(e.d+'T12:00:00');
+  const monday=ds(add(date,-((date.getDay()+6)%7)));
+  if(!weeks.has(monday))weeks.set(monday,[]);
+  weeks.get(monday).push(e);
+ }
+ const total=events=>events.reduce((sum,e)=>sum+centsOf(e.v),0)/100;
+ const peak=[...weeks].sort((a,b)=>total(b[1])-total(a[1]))[0]?.[0];
+ return `<details id="commitment-calendar"><summary>Calendário de compromissos</summary>
+ <p class="empty">Hoje e próximos 30 dias · ${account?esc(account.n):'Todas as contas e cartões'}.</p>
+ ${[...weeks].map(([monday,events])=>`<details ${monday===peak?'open':''}><summary>${fmt(monday)} a ${fmt(ds(add(new Date(monday+'T12:00:00'),6)))} · ${BRL(total(events))}${monday===peak?' · maior total previsto':''}</summary>
+ ${events.map(overviewDueRow).join('')}</details>`).join('')||'<p>Nenhum compromisso neste período.</p>'}</details>`;
+}
+function cashStressPanel(){
+ const F=finInit(),accounts=F.acc.filter(a=>a.ty!=='card');
+ return `<details class="panel wide" id="cash-stress"><summary>Simular um mês apertado</summary>
+ <form class="bar" id="cash-stress-form">
+ <label class="lb">Conta<select class="in" name="account">${accounts.map(a=>`<option value="${esc(a.id)}" ${a.id===F.primary?'selected':''}>${esc(a.n)}</option>`).join('')}</select></label>
+ <label class="lb">Cenário<select class="in" name="scenario"><option value="expense">Despesa inesperada</option><option value="delay">Atraso no próximo recebimento</option><option value="contribution">Redução do próximo aporte agendado</option></select></label>
+ <label class="lb"><span data-stress-amount>Valor da despesa</span><input class="in" name="amount" inputmode="decimal" data-fin-private required></label>
+ <label class="lb">Data da despesa<input class="in" type="date" name="date" min="${T}" max="${ds(add(today,30))}" value="${T}" required></label>
+ <label class="lb" hidden>Dias de atraso<input class="in" name="days" type="number" min="1" max="30" value="7" disabled required></label>
+ <button class="pill">Simular</button></form>
+ <p class="empty">Simulação para os próximos 30 dias. Usa os compromissos cadastrados para a conta.</p>
+ <div data-cash-stress-result role="status"></div></details>`;
+}
+function syncCashStressFields(form){
+ const scenario=form.elements.scenario.value;
+ const enabled={amount:scenario!=='delay',date:scenario==='expense',days:scenario==='delay'};
+ for(const [name,on] of Object.entries(enabled)){
+  const field=form.elements[name];
+  field.disabled=!on;
+  field.closest('label').hidden=!on;
+ }
+ form.querySelector('[data-stress-amount]').textContent=scenario==='contribution'?'Quanto reduzir do aporte':'Valor da despesa';
+ form.closest('details').querySelector('[data-cash-stress-result]').textContent='';
+}
+document.addEventListener('change',e=>{
+ if(e.target.form?.id==='cash-stress-form')syncCashStressFields(e.target.form);
+});
+function cashStressProjection(flow,earmarked,changes){
+ const scheduled=changes.map(event=>({...event,cents:centsOf(event.v)}));
+ let shift=0,first='',shortfall=0;
+ for(const p of flow.pts){
+  shift+=scheduled.filter(e=>e.d===p.d).reduce((n,e)=>n+e.cents,0);
+  const available=centsOf(p.v)+shift-centsOf(earmarked(p.d));
+  if(available<0){
+   if(!first)first=p.d;
+   shortfall=Math.max(shortfall,-available);
+  }
+ }
+ return {first,shortfall:shortfall/100};
+}
+function simulateCashStress(form,v){
+ const F=finInit(),a=F.acc.find(a=>a.id===v.account&&a.ty!=='card');
+ const output=form.closest('details').querySelector('[data-cash-stress-result]');
+ const show=message=>{output.textContent=message;return 'stop'};
+ if(!a)return show('Cadastre ou escolha uma conta.');
+ const flow=cashFlow({days:30,fac:a.id,vary:false}),horizon=flow.pts.at(-1).d,changes=[];
+ const positionChanges=[];
+ const value=r2(num(v.amount));
+ if(v.scenario==='expense'){
+  if(pdate(v.date,'ymd')!==v.date||v.date<T||v.date>horizon||!(value>0)||!Number.isSafeInteger(centsOf(value)))return show('Informe um valor positivo e uma data nos próximos 30 dias.');
+  changes.push({d:v.date,v:-value});
+ }else if(v.scenario==='delay'){
+  const income=nextCashIncome(F,a);
+  const days=Number(v.days);
+  if(!income||income.d>horizon)return show('Cadastre um recebimento para esta conta nos próximos 30 dias.');
+  if(!Number.isInteger(days)||days<1||days>30)return show('Informe um atraso de 1 a 30 dias.');
+  changes.push({d:income.d,v:-income.v},{d:ds(add(new Date(income.d+'T12:00:00'),days)),v:income.v});
+ }else if(v.scenario==='contribution'){
+  const move=F.tx.filter(t=>t.investOp==='aporte'&&accId(t)===a.id&&t.d>T&&t.d<=horizon)
+   .sort((l,r)=>l.d.localeCompare(r.d))[0];
+  if(!move)return show('Cadastre um aporte para esta conta nos próximos 30 dias.');
+  if(!(value>0&&value<=move.v))return show('Informe quanto reduzir, até o valor do aporte de '+BRL(move.v)+'.');
+  if(move.k==='iv'){
+   if(reserveAccountMovements(F,new Set([a.id])).includes(move))positionChanges.push({d:move.d,v:value});
+  }else changes.push({d:move.d,v:value});
+ }else return 'stop';
+ const reserved=reserveAccountMovements(F,new Set([a.id]));
+ const result=cashStressProjection(flow,d=>Math.max(0,reservedInAccounts(reserved,d)-positionChanges.reduce((sum,e)=>sum+(e.d<=d?e.v:0),0)),changes);
+ return show(result.first?'O saldo disponível ficaria negativo em '+datePt(result.first)+'. O maior valor a cobrir no período seria '+BRL(result.shortfall)+' com resgate ou outra entrada.':'O saldo disponível permanece suficiente no período simulado.');
+}
 function accountRow(a,del){
- const balance=bal(a),needRec=Number.isFinite(a.stmtFin)&&Math.abs(balance-a.stmtFin)>=.01;
+ const balance=bal(a);
  return `<div class="item" data-lid="acc:${esc(a.id)}"><div class="t"><strong>${esc(a.n)}</strong>
- <small>${ACT[a.ty]||'Conta'}${needRec?' · Extrato: '+BRL(a.stmtFin):''}</small></div>
+ <small>${ACT[a.ty]||'Conta'}</small></div>
  <strong class="${balance<0?'neg':'pos'}">${BRL(balance)}</strong>
- ${needRec?`<button class="pill" data-a="reconcile-acc" data-id="${esc(a.id)}">Reconciliar com extrato</button>`:''}
- ${accountEdit(a)}${del('delacc',a.id,'Excluir conta')}</div>`;
+ ${statementBalancePanel(finInit(),a)}${accountEdit(a)}${del('delacc',a.id,'Excluir conta')}</div>`;
 }
 function creditCardTile(a,del){
  const iv=invoice(a),used=Math.max(0,-bal(a)),limit=+a.lim||0;
@@ -810,20 +1017,20 @@ function financeOverviewBalance(F,account,f,inc,out,realIn,realOut,alerts,invest
  ${inc!==realIn||out!==realOut?`O total inclui agendadas: ${BRL(inc)} em entradas e ${BRL(out)} em saídas.`:''}</p></div>
  ${alerts.length?`<div class="bar" role="alert"><strong>Atenção:</strong> ${alerts.map(([c,n])=>`<span class="chip ${n>=100?'c-p':'c-y'}">${esc(c)}: ${n}% do orçamento</span>`).join('')}</div>`:''}</section>`;
 }
-function overviewDues(account){
- const list=dues(30,true).filter(e=>e.k!=='in'&&(!account||e.ac===account.id||e.to===account.id));
+function overviewDueRow(e){
  const labels={investment:'Aporte agendado',sched:'Despesa agendada',bill:'Conta fixa',card:'Saldo da fatura a pagar',payment:'Pagamento de fatura agendado'};
- const row=e=>{
-  const link=e.txid?`data-a="finance-review-open" data-id="${esc(e.txid)}" data-keep-fin-scope`:
+ const link=e.txid?`data-a="finance-review-open" data-id="${esc(e.txid)}" data-keep-fin-scope`:
    e.rec||e.k==='bill'?`data-a="att-open" data-kind="${e.rec?'sub':'bill'}" data-id="${esc(e.rec||e.id)}"`:
    `data-a="overview-card" data-id="${esc(e.id)}" data-o="${e.o}"`;
   return `<div class="item"><div class="t"><button class="tx-open" ${link}>${esc(e.t)}</button>
    <small>${fmt(e.d)} · ${e.subscription?'Assinatura':labels[e.k]} · ${esc(e.account||'Conta não vinculada')}${e.installment?' · Parcela '+esc(e.installment):''}</small></div><strong>${BRL(e.v)}</strong></div>`;
- };
+}
+function overviewDues(account){
+ const list=dues(30,true).filter(e=>e.k!=='in'&&(!account||e.ac===account.id||e.to===account.id));
  return `<section class="panel finance-dues"><h2>Próximos vencimentos</h2>
  <p class="empty">Hoje e próximos 30 dias · ${account?esc(account.n):'Todas as contas e cartões'}.</p>
- ${list.slice(0,5).map(row).join('')||'<p>Nenhuma saída cadastrada para esse período.</p>'}
- ${list.length>5?`<details><summary>Ver mais ${list.length-5}</summary>${list.slice(5).map(row).join('')}</details>`:''}</section>`;
+ ${list.slice(0,5).map(overviewDueRow).join('')||'<p>Nenhuma saída cadastrada para esse período.</p>'}
+ ${list.length>5?`<details><summary>Ver mais ${list.length-5}</summary>${list.slice(5).map(overviewDueRow).join('')}</details>`:''}${commitmentCalendar(account,list)}</section>`;
 }
 function overviewCategories(tx){
  const {by,out}=sumAbated(tx),items=Object.entries(by).filter(([,v])=>v>0).sort((a,b)=>b[1]-a[1]).slice(0,4);
@@ -838,10 +1045,10 @@ function financeReviewState(){
  const s=readLocalDraft(localDraftKey('finance-review'));
  return s&&typeof s==='object'&&/^\d{4}-(0[1-9]|1[0-2])$/.test(s.month)&&typeof s.account==='string'&&typeof s.cursor==='string'?s:null;
 }
-function financeReviewRows(state){return monthTransactions(state.month,state.account).filter(t=>!t.checked&&t.d<=T).sort((a,b)=>a.d.localeCompare(b.d)||String(a.id).localeCompare(String(b.id)))}
+function financeReviewRows(state){return monthTransactions(state.month,state.account).filter(t=>!t.checked&&t.d<=(state.cutoff||T)).sort((a,b)=>a.d.localeCompare(b.d)||String(a.id).localeCompare(String(b.id)))}
 function financeReviewSignature(t){return JSON.stringify([t.id,t.t,t.v,t.d,t.ac,t.to,t.cat,t.checked,t.investOp,t.investGoal,t.investAccount])}
-function financeReviewStart(month,account){
- const prior=financeReviewState(),state=prior&&prior.month===month&&prior.account===account?{...prior,paused:false}:{month,account,cursor:'',paused:false};
+function financeReviewStart(month,account,cutoff=''){
+ const prior=financeReviewState(),state=prior&&prior.month===month&&prior.account===account&&(!cutoff||prior.cutoff===cutoff)?{...prior,paused:false}:{month,account,cutoff,cursor:'',paused:false};
  writeLocalDraft(localDraftKey('finance-review'),state);
 }
 function financeReviewSessionPanel(period){
@@ -852,7 +1059,7 @@ function financeReviewSessionPanel(period){
  const title=notice+'<h3>Conferência de '+esc(MES[+state.month.slice(5)-1]+' de '+state.month.slice(0,4))+' · '+esc(state.account?accName(state.account):'Todas as contas')+'</h3>';
  if(state.paused)return '<section data-finance-review-session>'+title+'<p>Conferência pausada neste aparelho.</p><button class="pill" data-a="finance-review-start">Retomar conferência</button></section>';
  if(!t)return '<section data-finance-review-session>'+title+'<p role="status">Nenhum lançamento não conferido até hoje neste escopo.</p><button class="pill" data-a="finance-review-end">Encerrar conferência</button></section>';
- return '<section data-finance-review-session>'+title+'<p>'+rows.length+(rows.length===1?' lançamento a conferir até hoje.':' lançamentos a conferir até hoje.')+' Os valores já fazem parte do saldo. Busca, categoria e tipo não limitam esta conferência.</p><article class="panel"><h4 data-priv-text>'+esc(t.t)+'</h4><p>'+fmt(t.d)+' · '+esc(accName(accId(t)))+' · '+esc(t.cat||'Sem categoria')+' · '+BRL(t.v)+'</p><div class="bar"><button class="pill dark" data-a="finance-review-check" data-id="'+esc(t.id)+'" data-signature="'+esc(financeReviewSignature(t))+'">Conferido, próximo</button><button class="pill" data-a="finance-review-skip" data-id="'+esc(t.id)+'">Ver depois</button><button class="pill" data-a="finance-review-open" data-id="'+esc(t.id)+'" data-keep-fin-scope>Abrir lançamento</button><button class="pill" data-a="finance-review-pause">Pausar conferência</button></div></article></section>';
+ return '<section data-finance-review-session>'+title+'<p>'+rows.length+(rows.length===1?' lançamento a conferir até ':' lançamentos a conferir até ')+datePt(state.cutoff||T)+'.'+' Os valores já fazem parte do saldo. Busca, categoria e tipo não limitam esta conferência.</p><article class="panel"><h4 data-priv-text>'+esc(t.t)+'</h4><p>'+fmt(t.d)+' · '+esc(accName(accId(t)))+' · '+esc(t.cat||'Sem categoria')+' · '+BRL(t.v)+'</p><div class="bar"><button class="pill dark" data-a="finance-review-check" data-id="'+esc(t.id)+'" data-signature="'+esc(financeReviewSignature(t))+'">Conferido, próximo</button><button class="pill" data-a="finance-review-skip" data-id="'+esc(t.id)+'">Ver depois</button><button class="pill" data-a="finance-review-open" data-id="'+esc(t.id)+'" data-keep-fin-scope>Abrir lançamento</button><button class="pill" data-a="finance-review-pause">Pausar conferência</button></div></article></section>';
 }
 function financeReviewStep(id,signature,check){
  const state=financeReviewState();if(!state||state.paused)return;
@@ -878,11 +1085,11 @@ function financasMes(tab){
   const {inc,out,by}=sumAbated(tx),realized=tx.filter(t=>t.d<=T),{inc:realIn,out:realOut}=sumAbated(realized);
   monthlySummary=financeOverviewBalance(F,selA,f,inc,out,realIn,realOut,finAlerts(by,period),investmentTotals(realized));
   body=`<div class="finance-overview wide">${overviewDues(selA)}${monthCashPanel(f,selA)}</div>
+  ${nextIncomePanel()}${summaryPanel()}
   ${commitmentsPanel()}
   ${recentTxPanel(realized)}
   ${overviewCategories(realized)}
-  ${selA?'':wealthPanel(F)}
-  ${summaryPanel()}${nextIncomePanel()}`;
+  ${selA?'':wealthPanel(F)}`;
  }else if(tab==='inv'){
   body=invPanel();
  }else if(tab==='analise'){
@@ -903,7 +1110,7 @@ function financasMes(tab){
   const scope=[selA?.n,{out:'Despesas',in:'Receitas',tr:'Transferências',iv:'Investimentos'}[S.fkd],S.fcat,{pending:'Não conferidos',checked:'Conferidos'}[FRECON],FTAG?'#'+FTAG:''].filter(Boolean);
   const filterTags=[...new Set([...tx.flatMap(tagsU),FTAG].filter(Boolean))].sort();
   body=`<div class="tx-workspace wide"><section class="panel tx-ledger"><div class="top" style="margin:0 0 var(--space-2)"><h2 id="tx-list-heading" tabindex="-1" style="margin:0">Extrato</h2><span class="actions tx-types">${[['','Todos'],['out','Despesas'],['in','Receitas'],['tr','Transferências'],['iv','Investimentos']].map(x=>`<button class="pill ${(S.fkd||'')===x[0]?'on':''}" data-a="fkd" data-id="${x[0]}" aria-pressed="${(S.fkd||'')===x[0]}">${x[1]}</button>`).join('')}</span></div><div class="tx-search"><input class="in grow" id="fq" data-query-private placeholder="Buscar nos lançamentos" value="${esc(FQ)}" aria-label="Buscar nos lançamentos"></div>
- <div class="tx-tools">${e?'':`<details id="tx-new"><summary class="pill dark">Novo lançamento</summary>${formHtml}<details><summary>Registrar investimento</summary>${investmentForm(F)}</details><button class="pill" data-a="new-fin-rec">Cadastrar recorrência</button></details>`}<details class="tx-filters" id="tx-filters"><summary class="pill">Filtros</summary><div class="bar tx-filter-fields"><label class="lb">Conta<select class="in" data-fac="1" aria-label="Filtrar por conta"><option value="">Todas as contas</option>${accOpts(S.fac)}</select></label><label class="lb tx-type-select">Tipo<select class="in" data-fin-kind aria-label="Filtrar por tipo">${[['','Todos os tipos'],['out','Despesas'],['in','Receitas'],['tr','Transferências'],['iv','Investimentos']].map(([k,label])=>`<option value="${k}" ${(S.fkd||'')===k?'selected':''}>${label}</option>`).join('')}</select></label><label class="lb">Categoria<select class="in" data-fcat="1" aria-label="Filtrar por categoria"><option value="">Todas as categorias</option>${FC.map(c=>`<option value="${c}" ${S.fcat===c?'selected':''}>${c}</option>`).join('')}</select></label><label class="lb">Conferência<select class="in" data-reconcile-filter aria-label="Conferência"><option value="">Todos os lançamentos</option><option value="pending" ${FRECON==='pending'?'selected':''}>Não conferidos</option><option value="checked" ${FRECON==='checked'?'selected':''}>Conferidos</option></select></label><label class="lb">Etiqueta<select class="in" data-fin-tag><option value="">Todas as etiquetas</option>${filterTags.map(tag=>`<option value="${esc(tag)}" ${tag===FTAG?'selected':''}>${esc(tag)}</option>`).join('')}</select></label></div><button class="pill" data-a="finance-review-start">Conferir este mês</button>${favoriteQueries('lanc')}</details></div>
+ <div class="tx-tools">${e?'':`<details id="tx-new"><summary class="pill dark">Novo lançamento</summary>${formHtml}<details><summary>Registrar investimento</summary>${investmentForm(F)}</details>${financeTemplatePanel()}<button class="pill" data-a="new-fin-rec">Cadastrar recorrência</button></details>`}<details class="tx-filters" id="tx-filters"><summary class="pill">Filtros</summary><div class="bar tx-filter-fields"><label class="lb">Conta<select class="in" data-fac="1" aria-label="Filtrar por conta"><option value="">Todas as contas</option>${accOpts(S.fac)}</select></label><label class="lb tx-type-select">Tipo<select class="in" data-fin-kind aria-label="Filtrar por tipo">${[['','Todos os tipos'],['out','Despesas'],['in','Receitas'],['tr','Transferências'],['iv','Investimentos']].map(([k,label])=>`<option value="${k}" ${(S.fkd||'')===k?'selected':''}>${label}</option>`).join('')}</select></label><label class="lb">Categoria<select class="in" data-fcat="1" aria-label="Filtrar por categoria"><option value="">Todas as categorias</option>${FC.map(c=>`<option value="${c}" ${S.fcat===c?'selected':''}>${c}</option>`).join('')}</select></label><label class="lb">Conferência<select class="in" data-reconcile-filter aria-label="Conferência"><option value="">Todos os lançamentos</option><option value="pending" ${FRECON==='pending'?'selected':''}>Não conferidos</option><option value="checked" ${FRECON==='checked'?'selected':''}>Conferidos</option></select></label><label class="lb">Etiqueta<select class="in" data-fin-tag><option value="">Todas as etiquetas</option>${filterTags.map(tag=>`<option value="${esc(tag)}" ${tag===FTAG?'selected':''}>${esc(tag)}</option>`).join('')}</select></label></div><button class="pill" data-a="finance-review-start">Conferir este mês</button>${favoriteQueries('lanc')}</details></div>
  ${scope.length?`<p class="tx-active-scope" data-tx-scope>${esc(scope.join(" · "))}</p>`:''}
  ${financeReviewSessionPanel(period)}<div id="txlist">${txListHtml(tx)}</div></section>
  ${e?`<aside class="panel tx-detail" data-tx-detail="${esc(e.id)}" aria-labelledby="tx-detail-title"><div class="top" style="margin:0 0 var(--space-2)"><h2 tabindex="-1" id="tx-detail-title">Detalhes do lançamento</h2><button class="pill" data-a="fcancel">Voltar ao extrato</button></div><p>${esc(e.t)} · ${fmt(e.d)}</p>${formHtml}${isInvestment(e)?'':investmentReview(F,e)}</aside>`:''}</div>
@@ -956,7 +1163,7 @@ document.addEventListener('change',async e=>{
   else delete review[i.dataset.impReview];
   render();return;
  }
- if(i.dataset.imp&&IMP){const k=i.dataset.imp;if(['hdr','inv','df','ac','d','t','v','ref','clean','skipRes','trRes','skipCardPay'].includes(k))IMP.review={};if(['hdr','inv','df','ac','d','t','v','ref','skipRes','trRes','skipCardPay','genInst'].includes(k))IMP.include=[];if(['inv','hdr','clean','setIni','reconcile','genInst','skipRes','trRes','skipCardPay','saveRules'].includes(k)){IMP[k]=i.checked;if(k==='trRes'&&i.checked)IMP.skipRes=false;if(k==='skipRes'&&i.checked)IMP.trRes=false}else if(k==='df'||k==='ac'){IMP[k]=i.value;if(k==='ac'){const a=finInit().acc.find(x=>x.id===i.value);IMP.isCard=!!(a&&a.ty==='card')}}else IMP.map[k]=+i.value;render();return}
+ if(i.dataset.imp&&IMP){const k=i.dataset.imp;if(['hdr','inv','df','ac','d','t','v','ref','clean','skipRes','trRes','skipCardPay'].includes(k))IMP.review={};if(['hdr','inv','df','ac','d','t','v','ref','skipRes','trRes','skipCardPay','genInst'].includes(k))IMP.include=[];if(['inv','hdr','clean','setIni','genInst','skipRes','trRes','skipCardPay','saveRules'].includes(k)){IMP[k]=i.checked;if(k==='trRes'&&i.checked)IMP.skipRes=false;if(k==='skipRes'&&i.checked)IMP.trRes=false}else if(k==='df'||k==='ac'){IMP[k]=i.value;if(k==='ac'){const a=finInit().acc.find(x=>x.id===i.value);IMP.isCard=!!(a&&a.ty==='card')}}else IMP.map[k]=+i.value;render();return}
  if(i.dataset.impCat!==undefined&&IMP){IMP.cats=IMP.cats||{};if(i.value)IMP.cats[i.dataset.impCat]=i.value;else delete IMP.cats[i.dataset.impCat];render();return}
  if(i.dataset.impInclude&&IMP){const n=+i.dataset.impInclude;IMP.include=(IMP.include||[]).filter(x=>x!==n);if(i.checked)IMP.include.push(n);render();return}
  if(i.dataset.txChecked){const t=finInit().tx.find(x=>x.id===i.dataset.txChecked);if(t)t.checked=i.checked;renderKeepDraft();return}
@@ -1576,16 +1783,25 @@ function cashFlow(o){
  const earmarked=reserveAccountMovements(F,set);
  const reserveAtRisk=pts.find(p=>{const reserved=reservedInAccounts(earmarked,p.d);return p.v<reserved&&(reserved>0||hasExternalReserve)});
  return{start,pts,reserveAtRisk,evs:evs.sort((a,c)=>a.d.localeCompare(c.d)),avg,minP,firstNeg,end:b,H}}
+function nextCashIncome(F,a){
+ const recurring=F.rec.filter(r=>r.k==='in'&&(r.ac||F.acc[0].id)===a.id).flatMap(r=>[...Array(13)].map((_,i)=>{const m=new Date(today.getFullYear(),today.getMonth()+i,1),d=ds(new Date(m.getFullYear(),m.getMonth(),Math.min(+r.day||1,dimOf(m.getFullYear(),m.getMonth())))),id='r_'+r.id+'_'+d.slice(0,7);return d>T&&recurringAllowed(r,d)&&!F.tx.some(t=>t.id===id)?{d,v:r.v}:null}).filter(Boolean));
+ return [...F.tx.filter(t=>isIncome(t)&&t.d>T&&accId(t)===a.id),...recurring].sort((x,y)=>x.d.localeCompare(y.d))[0];
+}
 function nextIncomePanel(){
  const F=finInit(),a=F.acc.find(x=>x.id===F.primary&&x.ty!=='card'),head='<div class="panel c2"><h2>Até o próximo recebimento</h2>';
  if(!a)return head+'<p>Escolha uma conta principal em Contas e recorrentes para ver a previsão.</p></div>';
- const recurring=F.rec.filter(r=>r.k==='in'&&(r.ac||F.acc[0].id)===a.id).flatMap(r=>[...Array(13)].map((_,i)=>{const m=new Date(today.getFullYear(),today.getMonth()+i,1),d=ds(new Date(m.getFullYear(),m.getMonth(),Math.min(+r.day||1,dimOf(m.getFullYear(),m.getMonth())))),id='r_'+r.id+'_'+d.slice(0,7);return d>T&&recurringAllowed(r,d)&&!F.tx.some(t=>t.id===id)?{d}:null}).filter(Boolean));
- const next=[...F.tx.filter(t=>isIncome(t)&&t.d>T&&accId(t)===a.id),...recurring].sort((x,y)=>x.d.localeCompare(y.d))[0];
+ const next=nextCashIncome(F,a);
  if(!next)return head+`<p>Nenhuma receita futura cadastrada em ${esc(a.n)}.</p></div>`;
  const days=Math.round((new Date(next.d+'T12:00')-new Date(T+'T12:00'))/864e5);if(days>366)return head+'<p>A próxima receita está a mais de 366 dias; a previsão não está disponível para esse intervalo.</p></div>';
  const c=cashFlow({days,fac:a.id,vary:false}),included=c.evs.filter(e=>e.d<next.d||e.v<0),v=c.start+included.reduce((sum,e)=>sum+e.v,0);
  const accounts=new Set(F.acc.filter(x=>x.ty!=='card').map(x=>x.id)),unlinked=F.bills.filter(b=>{const d=nextBillDate(b);return d>=T&&d<=next.d&&billInRange(b,d)&&!accounts.has(b.ac)&&(!b.rec||!F.rec.some(r=>r.id===b.rec))}).length;
- return head+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão. <button class="pill" data-v="avisos">Conferir vínculos</button></p>`:''}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)}.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p></div>`}
+ const unplannedCards=F.acc.filter(x=>x.ty==='card').some(card=>Array.from({length:Math.ceil(days/28)+3},(_,i)=>invoice(card,i-1)).some(iv=>iv.due>=T&&iv.due<=next.d&&iv.left>0));
+ const earmarked=reserveAccountMovements(F,new Set([a.id]));
+ const reserved=reservedInAccounts(earmarked,next.d);
+ const minimum=Math.min(v-reserved,...c.pts.filter(p=>p.d<next.d).map(p=>p.v-reservedInAccounts(earmarked,p.d)));
+ const spendable=Math.max(0,r2(minimum));
+ const spending=unlinked||unplannedCards?'<p>Vincule as contas fixas e agende os pagamentos das faturas do período para calcular quanto está livre para gastar.</p>':`<p><strong>${BRL(spendable)}</strong> livres para gastos até ${fmt(next.d)} em ${esc(a.n)}.${minimum<0?' Os compromissos previstos já superam o saldo disponível.':''}</p>`;
+ return head+spending+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão. <button class="pill" data-v="avisos">Conferir vínculos</button></p>`:''}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)} · Reservado nessa conta: ${BRL(reserved)}.</p><p>O valor livre considera o menor saldo disponível até o recebimento para cobrir os compromissos que vencem antes.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p></div>`}
 function monthCashPanel(f,account){
  const title='<h2>Fluxo de caixa do mês</h2>';
  const shell=content=>`<section class="panel finance-month-flow">${title}${content}</section>`;

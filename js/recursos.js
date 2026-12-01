@@ -4,7 +4,7 @@ const FTABS=[['geral','Visão geral','overview'],['inv','Investimentos','trend']
 function financas(){
  if(S.fvw==='ano')return relAnual();
  const tab=FTABS.some(x=>x[0]===S.ftab)?S.ftab:'lanc';
- const tail=tab==='analise'?`<div class="fin-tail">${simulationPanel()}</div>`:tab==='regras'?finClearPanel():'';
+ const tail=tab==='analise'?`<div class="fin-tail">${simulationPanel()}${cashStressPanel()}</div>`:tab==='regras'?finClearPanel():'';
  return financasMes(tab)+tail;
 }
 /* captura rápida com despesa e receita */

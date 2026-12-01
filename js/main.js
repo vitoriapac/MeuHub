@@ -865,6 +865,9 @@ const CLICK_EARLY={
  'task-draft-discard':()=>{writeLocalDraft(taskDraftKey(),null);$('#task-create-options').open=false;render({save:false});$('#ftk [name=t]').focus({preventScroll:true})},
  'mobile-theme':()=>$('#theme').click(),
  adv:(b)=>{const f=b.closest('form');f.classList.toggle('advo');b.textContent=f.classList.contains('advo')?'Menos opções':'Mais opções'},
+ 'finance-template-use':(b,id)=>useFinanceTemplate(id),
+ 'finance-template-remove':(b,id)=>{updateFinanceTemplate(id);renderKeepDraft()},
+ 'statement-review':(b,id)=>openStatementReview(id),
  'tx-new':()=>{const d=$('#tx-new');if(d){d.open=true;d.querySelector('[name=t]')?.focus()}},
  'fin-config-open':(b,id,e)=>{
   e.preventDefault();
@@ -1254,7 +1257,8 @@ const CLICK_ACTIONS={
   const acc=F.acc.find(a=>a.id===IMP.ac);
   if(acc&&acc.ty!=='card'&&IMP.meta&&Number.isFinite(IMP.meta.fin)){
    acc.stmtFin=r2(IMP.meta.fin);
-   if(IMP.reconcile)acc.ini=r2((+acc.ini||0)+(acc.stmtFin-bal(acc)));
+   if(IMP.meta.date&&IMP.meta.date<=T)acc.stmtDate=IMP.meta.date;
+   else delete acc.stmtDate;
   }
   toast(n+' lançamentos importados'+(genCount?' · +'+genCount+' parcelas futuras':'')+(links.length?' · '+links.length+' associações':'')+(R.length-n-links.length?' · '+(R.length-n-links.length)+' linhas ignoradas':'')+(addedRules.length?' · '+addedRules.length+(addedRules.length===1?' regra criada':' regras criadas'):''));
   IMP=null;
@@ -1621,6 +1625,8 @@ const SUBMIT_EARLY={
  'bulk-due':(f)=>{f.querySelector('[data-a$="-preview"]').click()}
 };
 const SUBMIT_BY_ID={
+ 'cash-stress-form':simulateCashStress,
+ 'finance-template-form':(f,v)=>updateFinanceTemplate(null,v),
  'day-replan':(f)=>{
   const choices=new FormData(f);
   for(const t of replanTasks()){
@@ -1768,6 +1774,8 @@ function submitHabitForm(f,v){
  renderKeepDraft({save:false},f);
 }
 const SUBMIT_BY_DATA=[
+ ['statementBalance',saveStatementBalance],
+ ['statementAdjust',adjustStatementBalance],
  ['closeReverse',f=>closeMonthReverse(f.dataset.closeReverse)],
  ['partAdjust',(f,v)=>{
   const t=finInit().tx.find(x=>x.id===f.dataset.partAdjust&&x.pc),amount=r2(num(v.v));

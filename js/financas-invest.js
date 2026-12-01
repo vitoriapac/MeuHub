@@ -427,7 +427,6 @@ function finActE(a,id,b){
  if(a==='edrec'){RED=id;return 1}
  if(a==='reccancel'){RED=null;return 1}
  if(a==='rec-upd-val'){const r=F.rec.find(x=>x.id===id),al=recPriceAlert(r);if(r&&al){r.v=al.last.v;recReminderUpdate(r);toast('Valor da recorrência atualizado para '+BRL(r.v))}return 1}
- if(a==='reconcile-acc'){const acc=F.acc.find(x=>x.id===id&&x.ty!=='card');if(acc&&Number.isFinite(acc.stmtFin)){acc.ini=r2((+acc.ini||0)+(acc.stmtFin-bal(acc)));toast('Saldo reconciliado com o extrato ('+BRL(acc.stmtFin)+')')}return 1}
  if(a==='edbill'){BED=id;return 1}
  if(a==='billcancel'){BED=null;return 1}
  if(a==='inv-refresh'){invSyncQuotes(true);return 1}

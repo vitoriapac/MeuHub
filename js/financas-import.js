@@ -138,11 +138,13 @@ function parseOFX(txt){
  });
  const balSec=String(txt||'').split(/<LEDGERBAL\b[^>]*>/i)[1]||'';
  const balAmt=pnum(tag(balSec,'BALAMT'));
- return{items,isCard,balAmt};
+ const balanceDate=tag(balSec,'DTASOF').match(/^(\d{4})(\d{2})(\d{2})/);
+ const date=balanceDate?pdate(balanceDate.slice(1).join('-'),'ymd'):null;
+ return{items,isCard,balAmt,date};
 }
 const isCardPayDesc=s=>/^(pagamento (?:de |da )?fatura|pagamento recebido|pagamento efetuado|credito(?: de)? pagamento|inclusao de pagamento|pagto\.?\s*(?:de\s*)?fatura)\b/.test(norm(s));
 function prepOFX(txt,name){
- const {items,isCard,balAmt}=parseOFX(txt);
+ const {items,isCard,balAmt,date}=parseOFX(txt);
  if(!items.length){toast('Arquivo OFX sem lançamentos');return false}
  const F=finInit(),rows=[['RELEASE_DATE','TRANSACTION_TYPE','REFERENCE_ID','TRANSACTION_NET_AMOUNT'],...items.map(x=>[x.dt,x.desc,x.fitid,String(x.amt)])];
  const ac0=isCard?(S.fac&&F.acc.some(a=>a.id===S.fac&&a.ty==='card')?S.fac:(F.acc.find(a=>a.ty==='card')?.id||F.acc[0].id)):(S.fac&&F.acc.some(a=>a.id===S.fac&&a.ty!=='card')?S.fac:(F.acc.find(a=>a.ty!=='card')?.id||F.acc[0].id));
@@ -152,9 +154,9 @@ function prepOFX(txt,name){
  let meta=null;
  if(!cardMode&&Number.isFinite(balAmt)){
   const cred=r2(items.filter(x=>x.amt>0).reduce((s,x)=>s+x.amt,0)),deb=r2(items.filter(x=>x.amt<0).reduce((s,x)=>s+x.amt,0)),fin=r2(balAmt),ini=r2(fin-(cred+deb));
-  meta={ini,cred,deb,fin};
+  meta={ini,cred,deb,fin,...(date?{date}:{})};
  }
- IMP={name:name||'extrato.ofx',rows,hdr:true,df:'dmy',inv,ac:ac0,isCard:cardMode,skipCardPay:cardMode,meta,setIni:!!(meta&&Number.isFinite(meta.ini)&&!hasTx&&!(accObj&&accObj.ini)),reconcile:false,genInst:true,clean:false,skipRes:false,trRes:false,saveRules:true,cats:{},include:[],map:{d:0,t:1,v:3,ref:2}};
+ IMP={name:name||'extrato.ofx',rows,hdr:true,df:'dmy',inv,ac:ac0,isCard:cardMode,skipCardPay:cardMode,meta,setIni:!!(meta&&Number.isFinite(meta.ini)&&!hasTx&&!(accObj&&accObj.ini)),genInst:true,clean:false,skipRes:false,trRes:false,saveRules:true,cats:{},include:[],map:{d:0,t:1,v:3,ref:2}};
  return true;
 }
 function prepCSV(txt,name){
@@ -182,12 +184,12 @@ function prepCSV(txt,name){
  if((!meta||meta.fin==null)&&balCol>=0){
   let lastD='',lastB=NaN;
   (hdr?rows.slice(1):rows).forEach(r=>{const d=pdate(r[dCol],df),b=pnum(r[balCol]);if(d&&Number.isFinite(b)&&d>=lastD){lastD=d;lastB=b}});
-  if(Number.isFinite(lastB))meta=Object.assign(meta||{ini:null,cred:null,deb:null,fin:null},{fin:r2(lastB)});
+  if(Number.isFinite(lastB))meta=Object.assign(meta||{ini:null,cred:null,deb:null,fin:null},{fin:r2(lastB),date:lastD});
  }
  const F=finInit(),ac0=S.fac&&F.acc.some(a=>a.id===S.fac)?S.fac:F.acc[0].id,accObj=F.acc.find(a=>a.id===ac0),hasTx=F.tx.some(x=>accId(x)===ac0),isCardAcc=!!(accObj&&accObj.ty==='card');
  const nonPayVals=sample.filter(r=>!isCardPayDesc(r[tCol])).map(r=>pnum(r[vCol])).filter(Number.isFinite);
  const inv=isCardAcc&&nonPayVals.filter(v=>v>0).length>nonPayVals.filter(v=>v<0).length;
- IMP={name:name||'extrato.csv',rows,hdr,df,inv,ac:ac0,isCard:isCardAcc,skipCardPay:isCardAcc,meta,setIni:!!(meta&&Number.isFinite(meta.ini)&&!hasTx&&!(accObj&&accObj.ini)),reconcile:false,genInst:true,clean:false,skipRes:false,trRes:false,saveRules:true,cats:{},include:[],map:{d:dCol,t:tCol,v:vCol,ref:refCol}};
+ IMP={name:name||'extrato.csv',rows,hdr,df,inv,ac:ac0,isCard:isCardAcc,skipCardPay:isCardAcc,meta,setIni:!!(meta&&Number.isFinite(meta.ini)&&!hasTx&&!(accObj&&accObj.ini)),genInst:true,clean:false,skipRes:false,trRes:false,saveRules:true,cats:{},include:[],map:{d:dCol,t:tCol,v:vCol,ref:refCol}};
  return true;
 }
 function hasStatementKey(tx,key){
@@ -240,14 +242,7 @@ function impPanel(){
  const metaParts=I.meta?[Number.isFinite(I.meta.ini)?'saldo inicial <strong>'+BRL(I.meta.ini)+'</strong>':'',I.meta.cred!=null?'entradas <strong class="pos">'+BRL(I.meta.cred)+'</strong>':'',I.meta.deb!=null?'saídas <strong class="neg">'+BRL(I.meta.deb)+'</strong>':'',I.meta.fin!=null?'saldo final <strong>'+BRL(I.meta.fin)+'</strong>':''].filter(Boolean):[];
  const metaBox=metaParts.length?`<p class="empty" style="padding:0 0 var(--space-2)">Resumo do extrato: ${metaParts.join(' · ')}.</p>`:'';
  const accObj=F.acc.find(a=>a.id===I.ac);
- let projBal=0;
- if(accObj&&accObj.ty!=='card'){
-  const exist=F.tx.filter(x=>x.d<=T).reduce((s,x)=>{const ac=accId(x),v=+x.v||0;if(x.k==='in'&&ac===I.ac)return s+v;if(x.k==='out'&&ac===I.ac)return s-v;if(x.k==='tr')return s+(x.to===I.ac?v:0)-(ac===I.ac?v:0);return s},0);
-  const impDelta=toImp.filter(r=>r.d<=T).reduce((s,r)=>s+(r.resTr?(r.resDir==='out'?-r.v:r.v):r.k==='in'?r.v:-r.v),0);
-  const iniBase=(I.setIni&&I.meta&&Number.isFinite(I.meta.ini))?I.meta.ini:(+accObj.ini||0);
-  projBal=r2(iniBase+exist+impDelta);
- }
- const needRec=!!(accObj&&accObj.ty!=='card'&&I.meta&&Number.isFinite(I.meta.fin)&&Math.abs(projBal-I.meta.fin)>=.01);
+ const hasClosingBalance=accObj&&accObj.ty!=='card'&&Number.isFinite(I.meta?.fin);
  const hasCats=!!Object.keys(I.cats||{}).length,showCardOpt=!!(I.isCard||(accObj&&accObj.ty==='card')||cardPayTotal>0);
  return `<p style="margin:0 0 var(--space-2)"><strong>${esc(I.name)}</strong> <span class="empty" style="padding:0">(${I.rows.length-(I.hdr?1:0)} linhas)</span></p><p>Conta de destino: <strong>${esc(accObj?.n||'Escolha uma conta')}</strong>.</p>${metaBox}
  ${catChips?`<div class="bar" style="margin:0 0 var(--space-2)">${catChips}</div>`:''}
@@ -255,7 +250,7 @@ function impPanel(){
  ${rest.length?`<details data-imp-rest style="margin:var(--space-2) 0"><summary class="pill" style="display:inline-block;cursor:pointer">Ver os demais ${rest.length} lançamentos da prévia</summary><div style="margin-top:var(--space-2)">${rest.slice(0,200).map(rowHtml).join('')}${rest.length>200?`<p class="empty">Mostrando os primeiros 200 dos ${rest.length} lançamentos restantes.</p>`:''}</div></details>`:''}
  <details id="statement-options"><summary>Opções da importação</summary>
  <div class="bar" style="align-items:flex-end">${sel('d','Coluna da data')}${sel('t','Coluna da descrição')}${sel('v','Coluna do valor')}${sel('ref','Coluna do ID (opcional)','Nenhuma')}<label class="lb" style="margin:0">Conta de destino<select class="in" data-imp="ac">${accOpts(I.ac)}</select></label><label class="lb" style="margin:0">Formato da data<select class="in" data-imp="df"><option value="dmy" ${I.df==='dmy'?'selected':''}>dia/mês/ano</option><option value="mdy" ${I.df==='mdy'?'selected':''}>mês/dia/ano</option></select></label></div>
- <div class="bar"><label><input type="checkbox" data-imp="hdr" ${I.hdr?'checked':''}> A primeira linha é o cabeçalho</label><label><input type="checkbox" data-imp="inv" ${I.inv?'checked':''}> Valores positivos são despesas (fatura de cartão)</label><label><input type="checkbox" data-imp="clean" ${I.clean?'checked':''}> Limpar prefixos bancários (ex.: "Pagamento DIA" → "DIA")</label>${I.meta&&Number.isFinite(I.meta.ini)?`<label><input type="checkbox" data-imp="setIni" ${I.setIni?'checked':''}> Definir saldo inicial da conta como ${BRL(I.meta.ini)}</label>`:''}${needRec?`<label><input type="checkbox" data-imp="reconcile" ${I.reconcile?'checked':''}> Ajustar saldo inicial automaticamente para bater com o saldo final do extrato (${BRL(I.meta.fin)})</label>`:''}${resTotal?`<label><input type="checkbox" data-imp="skipRes" ${I.skipRes?'checked':''}> Ignorar movimentações de reserva/cofrinho (${resTotal})</label><label><input type="checkbox" data-imp="trRes" ${I.trRes?'checked':''}> Converter reservas/cofrinho em transferência para conta Reserva (${resTotal})</label>`:''}${showCardOpt?`<label><input type="checkbox" data-imp="skipCardPay" ${I.skipCardPay?'checked':''}> Ignorar pagamentos da fatura anterior${cardPayTotal?' ('+cardPayTotal+')':''}</label>`:''}${instCount?`<label><input type="checkbox" data-imp="genInst" ${I.genInst!==false?'checked':''}> Gerar parcelas futuras restantes (${instCount} ${instCount===1?'compra':'compras'}, +${instRem} ${instRem===1?'parcela':'parcelas'})</label>`:''}${hasCats?`<label><input type="checkbox" data-imp="saveRules" ${I.saveRules!==false?'checked':''}> Criar regras para categorias ajustadas</label>`:''}</div>
+ <div class="bar"><label><input type="checkbox" data-imp="hdr" ${I.hdr?'checked':''}> A primeira linha é o cabeçalho</label><label><input type="checkbox" data-imp="inv" ${I.inv?'checked':''}> Valores positivos são despesas (fatura de cartão)</label><label><input type="checkbox" data-imp="clean" ${I.clean?'checked':''}> Limpar prefixos bancários (ex.: "Pagamento DIA" → "DIA")</label>${I.meta&&Number.isFinite(I.meta.ini)?`<label><input type="checkbox" data-imp="setIni" ${I.setIni?'checked':''}> Definir saldo inicial da conta como ${BRL(I.meta.ini)}</label>`:''}${hasClosingBalance?'<p>Confira o saldo final em Contas e recorrentes após importar.</p>':''}${resTotal?`<label><input type="checkbox" data-imp="skipRes" ${I.skipRes?'checked':''}> Ignorar movimentações de reserva/cofrinho (${resTotal})</label><label><input type="checkbox" data-imp="trRes" ${I.trRes?'checked':''}> Converter reservas/cofrinho em transferência para conta Reserva (${resTotal})</label>`:''}${showCardOpt?`<label><input type="checkbox" data-imp="skipCardPay" ${I.skipCardPay?'checked':''}> Ignorar pagamentos da fatura anterior${cardPayTotal?' ('+cardPayTotal+')':''}</label>`:''}${instCount?`<label><input type="checkbox" data-imp="genInst" ${I.genInst!==false?'checked':''}> Gerar parcelas futuras restantes (${instCount} ${instCount===1?'compra':'compras'}, +${instRem} ${instRem===1?'parcela':'parcelas'})</label>`:''}${hasCats?`<label><input type="checkbox" data-imp="saveRules" ${I.saveRules!==false?'checked':''}> Criar regras para categorias ajustadas</label>`:''}</div>
  </details>
  <p class="empty" style="padding:var(--space-1) 0">${n} a importar${rows.length-n-associations?', '+(rows.length-n-associations)+' a ignorar':''}${bad.length?', linhas inválidas ignoradas: '+bad.join(', '):''}.</p>
  <div class="bar"><button class="pill dark" data-a="impgo" ${n||associations?'':'disabled'}>${associations?'Confirmar '+n+' novos e '+associations+' associações':'Importar '+n+' lançamentos'}</button><button class="pill" data-a="impcancel">Cancelar</button></div>`}
