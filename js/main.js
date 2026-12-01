@@ -22,7 +22,7 @@ function writeLocalDraft(key,draft){
 
 const FAVORITE_QUERY_FIELDS={
  tarefas:{status:['all','open','waiting','blocked','done'],project:null},
- lanc:{account:null,kind:['','out','in','tr'],category:null,tag:null,reconcile:['','pending','checked'],search:null},
+ lanc:{account:null,kind:['','out','in','tr','iv'],category:null,tag:null,reconcile:['','pending','checked'],search:null},
  notas:{search:null,type:['','note','shopping'],status:['active','revisit','archived'],folder:null,tag:null}
 };
 const FAVORITE_QUERY_NAME_LIMIT=120;
@@ -922,7 +922,7 @@ const CLICK_EARLY={
  },
  'shopping-associate':(b,id,e)=>{
   e.preventDefault();
-  const f=b.closest('#fqa'),n=S.notes.find(x=>x.id===QSHOP&&x.kind==='shopping'),t=f&&S.fin.tx.find(x=>x.id===f.elements.shoppingAssociation?.value&&x.k==='out'&&!x.shopping);
+  const f=b.closest('#fqa'),n=S.notes.find(x=>x.id===QSHOP&&x.kind==='shopping'),t=f&&S.fin.tx.find(x=>x.id===f.elements.shoppingAssociation?.value&&isExpense(x)&&!x.shopping);
   if(!n||!t){toast('Escolha uma despesa disponível para associar.');return}
   if(f.elements.shoppingAssociation.selectedOptions[0]?.dataset.transaction!==JSON.stringify(t)){toast('A despesa mudou. Abra novamente para conferi-la.');return}
   const items=shoppingSessionItems(f);if(!items){toast('A lista mudou. Abra novamente para conferir os itens.');return}
@@ -1176,8 +1176,9 @@ const CLICK_ACTIONS={
  fn:(id)=>{S.fn=+id},
  edtx:(id)=>{FED=id},
  fcancel:()=>{FED=null},
+ 'investment-undo':id=>{const t=finInit().tx.find(t=>t.id===id&&t.investPreviousCat);if(t){t.cat=t.investPreviousCat;for(const field of ['investOp','investGoal','investAccount','investCovered','investPreviousCat'])delete t[field];toast('Classificação anterior restaurada')}},
  deltxg:(id)=>{S.fin.tx=S.fin.tx.filter(x=>!(x.pc&&x.pc.g===id))},
- delacc:(id)=>{finInit();if(S.fin.tx.some(x=>accId(x)===id||x.to===id)||S.fin.rec.some(x=>x.ac===id||(!x.ac&&S.fin.acc[0].id===id))||S.fin.bills.some(x=>x.ac===id)||S.fin.rules.some(x=>x.ac===id)||S.fin.acc.length<2)toast('Não é possível excluir a conta: verifique lançamentos, recorrências, lembretes e regras vinculados');else{S.fin.acc=S.fin.acc.filter(x=>x.id!==id);if(S.fac===id)S.fac='';if(S.fin.primary===id)delete S.fin.primary}},
+ delacc:(id)=>{finInit();if(investmentRows(S.fin).some(x=>accId(x)===id||x.to===id)||S.fin.inv?.assets.some(x=>x.accountId===id)||S.fin.rec.some(x=>x.ac===id||(!x.ac&&S.fin.acc[0].id===id))||S.fin.bills.some(x=>x.ac===id)||S.fin.rules.some(x=>x.ac===id)||S.fin.acc.length<2)toast('Não é possível excluir a conta: verifique lançamentos, recorrências, lembretes e regras vinculados');else{S.fin.acc=S.fin.acc.filter(x=>x.id!==id);if(S.fac===id)S.fac='';if(S.fin.primary===id)delete S.fin.primary}},
  primaryacc:(id)=>{const x=finInit().acc.find(a=>a.id===id&&a.ty!=='card');if(x)S.fin.primary=x.id},
  'sub-review':(id)=>{const r=S.fin.rec.find(x=>x.id===id);if(r){r.review=!r.review;auditLog(r.review?'reviewStart':'reviewEnd');toast(r.review?'Revisão marcada':'Revisão concluída')}},
  'sub-task':(id)=>{const r=S.fin.rec.find(x=>x.id===id&&x.review);if(r){S.tasks.unshift({id:uid(),t:'Revisar assinatura: '+r.t,done:false,p:'m',due:''});auditLog('reviewTask');toast('Tarefa criada')}},
@@ -1190,7 +1191,7 @@ const CLICK_ACTIONS={
   for(const [index,choice] of Object.entries(IMP.review||{})){
    if(!choice.startsWith('tx:'))continue;
    const row=R.find(r=>r.index===+index),tx=row?.matches.find(x=>'tx:'+x.id===choice);
-   if(!tx||selected.has(tx.id)||keys.has(row.statementKey)||F.tx.some(x=>hasStatementKey(x,row.statementKey))){
+   if(!tx||selected.has(tx.id)||keys.has(row.statementKey)||investmentRows(F).some(x=>hasStatementKey(x,row.statementKey))){
     toast('Confira as associações. Use cada lançamento e cada linha do extrato uma vez.');
     return 'stop';
    }
@@ -1221,12 +1222,19 @@ const CLICK_ACTIONS={
   const toSave=R.filter(r=>statementImports(r)&&!keys.has(r.statementKey));
   let resAcc=null,genCount=0;
   if(toSave.some(r=>r.resTr)){
-   resAcc=F.acc.find(a=>a.id!==IMP.ac&&(a.ty==='inv'||norm(a.n).includes('reserva')));
+   resAcc=F.acc.find(a=>a.id!==IMP.ac&&(a.ty!=='card'&&norm(a.n).includes('reserva')));
    if(!resAcc){resAcc={id:uid(),n:'Reserva',ty:'inv',ini:0};F.acc.push(resAcc)}
   }
   toSave.forEach(r=>{
+   if((r.resTr||r.cat==='Reserva'||IMP.review?.[r.index]==='reserve')&&investmentRows(F).some(t=>hasStatementKey(t,r.statementKey)))return;
    const tx=r.resTr?{id:uid(),k:'tr',t:r.t,v:r.v,cat:'Transferência',d:r.d,ac:r.resDir==='out'?IMP.ac:resAcc.id,to:r.resDir==='out'?resAcc.id:IMP.ac,imp:1,sub:r.sub,tg:r.tg,pj:r.pj}:{id:uid(),k:r.k,t:r.t,v:r.v,cat:r.cat,d:r.d,ac:IMP.ac,imp:1,sub:r.sub,tg:r.tg,pj:r.pj};
    tx.statementKey=r.statementKey;
+   if(!F.acc.some(a=>a.id===IMP.ac&&a.ty==='card')&&!r.pc&&!r.rb&&(r.resTr||IMP.review?.[r.index]==='reserve'||r.k==='out'&&r.cat==='Reserva')){
+    tx.investOp=r.k==='in'?'resgate':'aporte';
+    tx.investGoal=F.goals.find(g=>g.res)?.id||'reserve';
+    if(r.resTr)tx.investAccount=resAcc.id;
+    tx.cat='Reserva';
+   }
    if(r.ref)tx.ref=r.ref;
    if(r.rb){tx.rb=1;tx.rcat=r.rcat||'Outros'}
    if(r.pc){
@@ -1389,7 +1397,7 @@ function validBackup(d){
  if(d.projects&&d.projects.some(p=>!str(p.id)||!str(p.t)||!['active','done'].includes(p.status)||!optional(p,'archived',v=>typeof v==='boolean')||!optional(p,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)||!optional(p,'nextTask',str)||!['start','end','reviewDate'].every(k=>projectDate(p[k]))||!optional(p,'completedOn',v=>v===''||(p.status==='done'&&date(v)))||!list(p.refs)||p.refs.some(r=>!str(r.id)||!/^(tk|mt|nt|tx):[^:]+$/.test(r.id))))return false;
  if(d.metas&&d.metas.some(x=>!Array.isArray(x.kr)||!optional(x,'archived',v=>typeof v==='boolean')||!optional(x,'reviewDate',v=>v===''||date(v))||!optional(x,'pausedTaskIds',v=>Array.isArray(v)&&v.every(str))))return false;
  if(d.reads&&d.reads.some(r=>!optional(r,'st',x=>['q','a','f','p'].includes(x))||!optional(r,'cover',x=>Number.isSafeInteger(x)&&x>0)||!optional(r,'coverUrl',x=>typeof x==='string'&&(x===''||/^https:\/\/[^\s"'<>]+$/i.test(x)))||!optional(r,'coverColor',x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x))||!optional(r,'pages',x=>Number.isInteger(x)&&x>=0)||!optional(r,'page',x=>Number.isInteger(x)&&x>=0)||!optional(r,'year',x=>Number.isInteger(x)&&x>=1800&&x<=2100)||!optional(r,'mins',x=>Number.isInteger(x)&&x>=1&&x<=10000)||!optional(r,'season',x=>Number.isInteger(x)&&x>=1&&x<=999)||!optional(r,'episode',x=>Number.isInteger(x)&&x>=0&&x<=9999)||!optional(r,'episodes',x=>Number.isInteger(x)&&x>=1&&x<=9999)||!optional(r,'rereads',x=>Number.isInteger(x)&&x>=0&&x<=1000)||!optional(r,'tg',str)||!optional(r,'quotes',x=>list(x)&&x.every(q=>str(q.id)&&str(q.text)&&optional(q,'ref',str)))||!optional(r,'df',x=>x===''||date(x))))return false;
- if(d.fin){if(!optional(d.fin,'closings',x=>list(x)&&x.every(closingRecordValid)&&new Set(x.map(e=>e.id)).size===x.length)||!optional(d.fin,'closingRetained',x=>obj(x)&&Object.values(x).every(Number.isSafeInteger))||!optional(d.fin,'primary',str)||!optional(d.fin,'inv',obj)||!optional(d.fin,'recDismiss',x=>Array.isArray(x)&&x.every(str)))return false;for(const k of ['tx','acc','rec','rules','goals','prules','split','bills'])if(d.fin[k]!=null&&!list(d.fin[k]))return false;if(d.fin.bud!=null&&!obj(d.fin.bud))return false;if(d.fin.budHist!=null&&(!obj(d.fin.budHist)||Object.values(d.fin.budHist).some(c=>!obj(c)||Object.entries(c).some(([m,v])=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||(v!==null&&(typeof v!=='number'||!Number.isFinite(v)||v<=0))))))return false;if(d.fin.tx&&d.fin.tx.some(x=>!optional(x,'shoppingReviewed',str)||!optional(x,'rb',v=>v===1||typeof v==='boolean')||!optional(x,'rcat',str)||!optional(x,'ref',str)||!date(x.d)||x.v===null||x.v===''||!Number.isFinite(+x.v)))return false}
+ if(d.fin){if(!optional(d.fin,'closings',x=>list(x)&&x.every(closingRecordValid)&&new Set(x.map(e=>e.id)).size===x.length)||!optional(d.fin,'closingRetained',x=>obj(x)&&Object.values(x).every(Number.isSafeInteger))||!optional(d.fin,'primary',str)||!optional(d.fin,'inv',obj)||!optional(d.fin,'recDismiss',x=>Array.isArray(x)&&x.every(str)))return false;for(const k of ['tx','acc','rec','rules','goals','prules','split','bills'])if(d.fin[k]!=null&&!list(d.fin[k]))return false;if(d.fin.bud!=null&&!obj(d.fin.bud))return false;if(d.fin.budHist!=null&&(!obj(d.fin.budHist)||Object.values(d.fin.budHist).some(c=>!obj(c)||Object.entries(c).some(([m,v])=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||(v!==null&&(typeof v!=='number'||!Number.isFinite(v)||v<=0))))))return false;if(d.fin.tx&&d.fin.tx.some(x=>!optional(x,'shoppingReviewed',str)||!optional(x,'investOp',v=>Object.hasOwn(INVEST_LABELS,v))||!optional(x,'investGoal',str)||!optional(x,'investAccount',str)||!optional(x,'investCovered',v=>typeof v==='boolean')||!optional(x,'investPreviousCat',str)||!optional(x,'rb',v=>v===1||typeof v==='boolean')||!optional(x,'rcat',str)||!optional(x,'ref',str)||!date(x.d)||x.v===null||x.v===''||!Number.isFinite(+x.v)))return false}
  return true}
 document.addEventListener('change',e=>{
  if(e.target.name==='status'&&e.target.form?.dataset.projectEdit){updateProjectDateFields(e.target.form);return}
@@ -1862,6 +1870,7 @@ document.addEventListener('submit',e=>{
  if(f.hasAttribute('data-favorite-query-form')){submitFavoriteQuery(f);return}
  const early=SUBMIT_EARLY[f.id];if(early){early(f);return}
  const v=Object.fromEntries(new FormData(f));
+ if(f.dataset.finInvestMove){if(saveInvestment(f,v)!=='stop')render({save:false});return}
  if(f.id==='fhb'||f.dataset.habitRule||f.dataset.habitPause){submitHabitForm(f,v);return}
  if(f.id==='project-create'||f.dataset.projectEdit||f.dataset.projectReview){
   const submit=f.dataset.projectReview?submitProjectReview:submitProjectForm;

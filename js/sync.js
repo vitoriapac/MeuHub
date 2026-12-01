@@ -116,6 +116,15 @@ function mergeHabitChanges(base,local,remote){
 }
 function merge3(b,l,r,conflicts,path=[]){
  if(jeq(l,r))return l;if(jeq(b,l))return r;if(jeq(b,r))return l;
+ if(path.length===3&&path[0]==='fin'&&path[1]==='tx'&&l&&r&&[b,l,r].some(t=>t?.investOp)){
+  // A conta, o sentido e a posição precisam pertencer à mesma versão da operação.
+  const keys=['k','ac','to','cat','d','v','investOp','investGoal','investAccount','investCovered','investPreviousCat'];
+  const fields=t=>Object.fromEntries(keys.filter(key=>t&&Object.hasOwn(t,key)).map(key=>[key,t[key]]));
+  const base=fields(b),local=fields(l),remote=fields(r);
+  if(!jeq(local,remote)&&!jeq(base,local)&&!jeq(base,remote)){
+   conflicts?.push({path,local:l,remote:r});return l;
+  }
+ }
  if(Array.isArray(l)&&Array.isArray(r)){
   const ided=a=>Array.isArray(a)&&a.every(x=>x&&typeof x==='object'&&x.id!==undefined);
   if(ided(l)&&ided(r)&&(b===undefined||ided(b))){
@@ -155,7 +164,12 @@ function conflictTarget(path){
   parent=part&&typeof part==='object'?(Array.isArray(parent)?parent.find(x=>x.id===part.id):undefined):(parent&&Object.hasOwn(parent,part)?parent[part]:undefined);
   if(!parent||typeof parent!=='object')return null;
  }
- const key=path.at(-1);return parent&&typeof key==='string'&&Object.hasOwn(parent,key)?{parent,key}:null;
+ const key=path.at(-1);
+ if(Array.isArray(parent)&&key&&typeof key==='object'){
+  const index=parent.findIndex(item=>item.id===key.id);
+  return index<0?null:{parent,key:index};
+ }
+ return parent&&typeof key==='string'&&Object.hasOwn(parent,key)?{parent,key}:null;
 }
 function conflictStore(items){
  const before=SY.conflicts;SY.conflicts=JSON.parse(JSON.stringify(items));

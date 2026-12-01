@@ -104,12 +104,51 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, FC, dictCat, dictSub, histCat, invInit, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, reserveRecordedContributions, FC, dictCat, dictSub, histCat, invInit, invHandleChange, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
     ctx
   );
 }
 
 const app = createAppSandbox();
+
+test('finanças: mesclagem não combina a direção de uma operação com a conta de outra versão', () => {
+  const original = { id: 'move', k: 'out', v: 100, ac: 'main', investOp: 'aporte', investGoal: 'reserve' };
+  const local = { ...original, k: 'in', investOp: 'resgate' };
+  const remote = { ...original, k: 'tr', to: 'vault', investAccount: 'vault' };
+  const wrap = tx => ({ fin: { tx: [tx] } });
+  const conflicts = [];
+  assert.equal(app.merge3(wrap(original), wrap(local), wrap(remote), conflicts).fin.tx[0], local);
+  assert.equal(conflicts.length, 1);
+  assert.equal(conflicts[0].remote, remote);
+  assert.equal(app.merge3(wrap(original), wrap(local), wrap({ ...original, checked: true }), []).fin.tx[0].checked, true);
+});
+
+
+test('finanças: meta mensal considera só aportes registrados no período até a data de corte', () => {
+  const tx = [
+    {k:'out',cat:'Reserva',investOp:'aporte',d:'2026-11-02',v:100},
+    {k:'out',cat:'Reserva',investOp:'aporte',d:'2026-11-20',v:50},
+    {k:'out',cat:'Reserva',investOp:'aporte',d:'2026-10-02',v:300},
+    {k:'out',cat:'Outros',d:'2026-11-02',v:400},
+    {k:'in',cat:'Reserva',d:'2026-11-02',v:200},
+    {k:'out',cat:'Reserva',investOp:'aporte',v:1000}
+  ];
+  assert.equal(app.reserveRecordedContributions(tx,'2026-11','2026-11-10'),100);
+  assert.equal(app.reserveRecordedContributions(tx,'2026-11','2026-11-30'),150);
+});
+
+test('finanças: meta mensal da reserva aceita valor, rejeita inválido e pode ser removida', () => {
+  const { S, finInit, invHandleChange } = createAppSandbox();
+  const F = finInit(), goal = { id: 'reserve-test', res: 1, saved: 0, target: 1000 };
+  F.goals.push(goal);
+  const change = value => invHandleChange({ dataset: { reserveMonthly: goal.id }, value });
+  assert.equal(change('250,50'), 1);
+  assert.equal(goal.monthlyTarget, 250.5);
+  change('-1');
+  assert.equal(goal.monthlyTarget, 250.5);
+  change('');
+  assert.equal(goal.monthlyTarget, undefined);
+});
 
 test('hábitos preservam a regra anterior e pulam os dias fora da frequência e da pausa', () => {
   const { habitCalendar, habitSetRule, habitPlanPause, habitStopPause, habitDayStreak } = app;

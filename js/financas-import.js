@@ -199,9 +199,11 @@ function statementCandidates(item,account,transactions,card){
  const name=label(item.rawT),matches=[];
  for(const tx of transactions){
   const payment=item.isCardPay&&tx.k==='tr'&&tx.invoice&&(card?tx.to===account:accId(tx)===account);
-  if(!tx.id||Math.abs(tx.v-item.v)>=.005||(!payment&&(tx.statementKey||(item.ref&&tx.ref&&item.ref!==tx.ref))))continue;
-  if(payment&&[tx.statementKey,...(tx.statementRefs||[]).map(ref=>ref.id)].some(key=>key?.startsWith(JSON.stringify([account]).slice(0,-1)+',')))continue;
-  if(!payment&&(tx.k!==item.k||accId(tx)!==account||item.onlyAssociate||(tx.imp&&!tx.pc)))continue;
+  if(!tx.id||Math.abs(tx.v-item.v)>=.005||(!payment&&tx.k!=='tr'&&(tx.statementKey||(item.ref&&tx.ref&&item.ref!==tx.ref))))continue;
+  const investment=isInvestment(tx)&&tx.k==='tr'&&!item.onlyAssociate&&
+   (item.k==='out'?accId(tx)===account:tx.to===account);
+  if((payment||investment)&&[tx.statementKey,...(tx.statementRefs||[]).map(ref=>ref.id)].some(key=>key?.startsWith(JSON.stringify([account]).slice(0,-1)+',')))continue;
+  if(!payment&&!investment&&(tx.k!==item.k||accId(tx)!==account||item.onlyAssociate||(tx.imp&&!tx.pc)))continue;
   if(item.pc&&tx.pc&&(item.pc.i!==tx.pc.i||item.pc.n!==tx.pc.n))continue;
   const gap=days(tx.d),other=label(tx.t),description=!!(name&&other&&(name===other||(Math.min(name.length,other.length)>=6&&(name.includes(other)||other.includes(name)))));
   if(gap===0||(gap<=3&&(description||payment)))matches.push({tx,score:(payment?8:0)+(description?4:0)+(gap===0?2:0)-gap/10});
@@ -211,18 +213,21 @@ function statementCandidates(item,account,transactions,card){
 function statementReview(r){
  const choice=IMP.review?.[r.index];
  const options=r.matches.map(tx=>`<option value="tx:${esc(tx.id)}" ${choice==='tx:'+tx.id?'selected':''}>Associar a ${esc(tx.t)} · ${datePt(tx.d)}${tx.invoice?' (pagamento de fatura)':tx.pc?' (parcela '+tx.pc.i+'/'+tx.pc.n+')':tx.shopping?' (compra de lista)':tx.rc||tx.id.startsWith('r_')?' (conta recorrente)':''}</option>`).join('');
- if(!options&&!r.uncertain&&!choice)return '';
+ const investmentChoice=!IMP.isCard&&!r.resTr&&!r.onlyAssociate&&!r.pc&&!r.rb;
+ if(!options&&!r.uncertain&&!choice&&!investmentChoice)return '';
  const candidate=r.matches.find(t=>'tx:'+t.id===choice)||r.matches[0];
- return `<label class="lb">${options?'Conciliar com lançamento existente':'Categoria a conferir'}
+ return `<label class="lb">${options?'Conciliar com lançamento existente':'Classificar movimentação'}
  <select class="in" data-imp-review="${r.index}" aria-label="Conferência de ${esc(r.t)}">
  <option value="">${r.onlyAssociate?'Ignorar pagamento':r.hold?'Aguardar conferência':r.dup?'Usar decisão de duplicata':'Importar como novo'}</option>
  ${r.hold&&!r.onlyAssociate?`<option value="new" ${choice==='new'?'selected':''}>Importar como lançamento distinto</option>`:''}
+ ${investmentChoice?`<option value="reserve" ${choice==='reserve'?'selected':''}>${r.k==='out'?'Importar como aporte na reserva':'Importar como resgate da reserva'}</option>`:''}
  <option value="skip" ${choice==='skip'?'selected':''}>Ignorar linha</option>${options}</select></label>
  ${candidate?`<dl class="imp-compare"><div><dt>Extrato</dt><dd>${esc(r.rawT)} · ${datePt(r.d)} · ${BRL(r.v)}</dd></div><div><dt>Meu Hub</dt><dd>${esc(candidate.t)} · ${datePt(candidate.d)} · ${BRL(candidate.v)} · ${esc(accName(accId(candidate)))}</dd></div></dl>`:''}`;
 }
 function statementImports(row){
  const choice=IMP.review?.[row.index],include=(IMP.include||[]).includes(row.index);
- return !row.onlyAssociate&&(choice==='new'||(!choice&&(!row.dup&&!row.hold||include)));
+ if(choice==='reserve'&&investmentRows(finInit()).some(t=>hasStatementKey(t,row.statementKey)))return false;
+ return !row.onlyAssociate&&(choice==='new'||choice==='reserve'||(!choice&&(!row.dup&&!row.hold||include)));
 }
 function impPanel(){
  if(!IMP)return `<p class="empty" style="padding:0 0 var(--space-2)">Importe o extrato do banco ou da fatura em CSV ou OFX. O hub reconhece cabeçalhos de resumo (como Mercado Pago), arquivos OFX e faturas de cartão, identifica colunas automaticamente e categoriza os lançamentos.</p><div class="bar"><label class="pill dark" style="cursor:pointer;display:inline-block">Escolher arquivo CSV ou OFX<input type="file" id="csvf" accept=".csv,.ofx,.txt,text/csv,application/x-ofx,text/plain" class="hide"></label></div><details style="margin-top:var(--space-2)"><summary class="pill" style="display:inline-block;cursor:pointer">Ou colar texto do extrato</summary><form id="fcsvpaste" style="margin-top:var(--space-2)"><label class="lb">Cole o conteúdo CSV ou OFX do extrato<textarea data-fin-private class="in ta" name="csv" rows="6" placeholder="INITIAL_BALANCE;CREDITS;DEBITS;FINAL_BALANCE&#10;..." required></textarea></label><div class="bar"><button class="pill dark">Carregar extrato</button></div></form></details>`;
@@ -297,11 +302,11 @@ function impRows(){
   }
   const key=JSON.stringify(item.ref?[item.k,item.d,item.v,norm(item.rawT),item.ref]:[item.k,item.d,item.v,norm(item.t)]);
   const statementKey=JSON.stringify([I.ac,item.k,item.ref||key]);
-  const matches=item.resTr?[]:statementCandidates(item,I.ac,F.tx,accIsCard);
-  const dup=seen.has(key)||F.tx.some(x=>hasStatementKey(x,statementKey))||F.tx.some(x=>((x.k===item.k)||(item.resTr&&x.k==='tr'))&&x.d===item.d&&Math.abs(x.v-item.v)<.005&&(accId(x)===I.ac||(item.resTr&&x.k==='tr'&&x.to===I.ac))&&(item.ref&&x.ref?x.ref===item.ref:(norm(x.t)===norm(item.t)||norm(x.t)===norm(item.rawT))));
+  const matches=statementCandidates(item,I.ac,F.tx,accIsCard);
+  const dup=seen.has(key)||investmentRows(F).some(x=>hasStatementKey(x,statementKey))||F.tx.some(x=>((x.k===item.k)||(item.resTr&&x.k==='tr'))&&x.d===item.d&&Math.abs(x.v-item.v)<.005&&(accId(x)===I.ac||(item.resTr&&x.k==='tr'&&x.to===I.ac))&&(item.ref&&x.ref?x.ref===item.ref:(norm(x.t)===norm(item.t)||norm(x.t)===norm(item.rawT))));
   if(item.onlyAssociate&&!matches.length)return;
   seen.add(key);
-  const hold=matches.some(x=>x.pc||x.rc||x.invoice||x.d!==item.d);
+  const hold=matches.some(x=>x.pc||x.rc||x.invoice||isInvestment(x)||x.d!==item.d);
   out.push({...item,rb,rcat,dup,matches,hold,statementKey});
  });
  return{rows:out,bad,resTotal,cardPayTotal,instCount,instRem};

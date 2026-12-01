@@ -1838,6 +1838,62 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         }
       }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
+
+    ['Investimentos da reserva preservam caixa, posição e conciliação', async () => {
+      await fresh(); await login('A');
+      const result=await ev(`(()=>{
+        const F=finInit();
+        F.acc=[{id:'main',n:'Principal',ty:'cc',ini:0},{id:'vault',n:'Cofrinho',ty:'inv',ini:0}];
+        F.goals=[{id:'reserve-a',n:'Reserva',res:1,saved:0,target:10000}];
+        F.tx=[{id:'income',k:'in',v:5000,t:'Salário',d:T,ac:'main'},
+          {id:'expense',k:'out',v:3000,t:'Moradia',d:T,ac:'main',cat:'Moradia'}];
+        S.view='financas'; S.ftab='lanc'; render();
+        const form=document.querySelector('#ffin');
+        for(const [key,value] of Object.entries({t:'Aplicação de emergência',v:'1000',cat:'Reserva',ac:'main'}))form.elements[key].value=value;
+        form.requestSubmit();
+        const initial=[finMonth().inc,finMonth().out,finMonth().aporte,bal(F.acc[0]),closingGoalBalance(F.goals[0]),trackedWealth(F)];
+        const first=F.tx[0];
+        S.fkd='iv'; render();
+        const listed=document.querySelectorAll('tr[data-tx-row]').length;
+        const txForm={dataset:{edit:'',convert:''}};
+        const fields={d:T,goal:'reserve-a',account:'main',position:''};
+        saveInvestment(txForm,{...fields,op:'resgate',t:'Resgate teste',v:'200'});
+        saveInvestment(txForm,{...fields,op:'rendimento',t:'Rendimento teste',v:'50'});
+        saveInvestment(txForm,{...fields,position:'vault',op:'aporte',t:'Reserva via cofrinho',v:'100'});
+        S.fkd='';render();
+        const final=[finMonth().inc,finMonth().out,finMonth().aporte,finMonth().resgate,finMonth().rendimento,bal(F.acc[0]),bal(F.acc[1]),closingGoalBalance(F.goals[0]),trackedWealth(F)];
+        F.tx.push({id:'legacy',k:'out',cat:'Reserva',d:T,v:30,t:'Aporte antigo',ac:'main'});
+        document.querySelector('[data-a=edtx][data-id=legacy]')?.click();
+        if(!document.querySelector('[data-convert="1"]')){FED='legacy';render()}
+        const conversion=document.querySelector('[data-convert="1"]');
+        const before=[finMonth().out,bal(F.acc[0])];
+        conversion.elements.confirm.checked=true;conversion.requestSubmit();
+        const after=[finMonth().out,bal(F.acc[0]),F.tx.find(x=>x.id==='legacy').investOp];
+        prepCSV(['Data;Descrição;Valor',T+';Aplicação de emergência;-1000'].join(String.fromCharCode(10)),'Extrato');
+        IMP.ac='main';
+        const row=impRows().rows[0],match=row.matches.some(t=>t.id===first.id),held=row.hold;
+        IMP.review={[row.index]:'tx:'+first.id};
+        S.ftab='regras';render();
+        document.querySelector('[data-a=impgo]').click();
+        const reconciled=F.tx.length===7&&!!F.tx.find(t=>t.id===first.id).statementKey;
+        prepCSV(['Data;Descrição;Valor',T+';Aplicação de emergência;-1000'].join(String.fromCharCode(10)),'Extrato');
+        IMP.ac='main';
+        const duplicate=impRows().rows[0].dup;
+        saveInvestment(txForm,{...fields,position:'main',op:'aporte',t:'Parte reservada na conta',v:'40'});
+        const earmarked=reservedInAccounts(reserveAccountMovements(F,new Set(['main'])));
+        const partial=[bal(F.acc[0]),earmarked,trackedWealth(F)];
+        const oldDate=ds(new Date(today.getFullYear()-1,10,5));
+        saveInvestment(txForm,{...fields,d:oldDate,op:'aporte',t:'Aporte arquivado',v:'15'});
+        const beforeArchive=[bal(F.acc[0]),closingGoalBalance(F.goals[0]),trackedWealth(F)];
+        finArchiveYear(today.getFullYear()-1);
+        const afterArchive=[bal(F.acc[0]),closingGoalBalance(F.goals[0]),trackedWealth(F)];
+        return {initial,final,listed,before,after,match,held,reconciled,duplicate,partial,archivePreserved:JSON.stringify(beforeArchive)===JSON.stringify(afterArchive)};
+      })()`);
+      assert.deepEqual(result,{initial:[5000,3000,1000,1000,1000,2000],
+        final:[5000,3000,1100,200,50,1100,100,950,2050],listed:1,
+        before:[3030,1070],after:[3000,1070,'aporte'],match:true,held:true,reconciled:true,duplicate:true,
+        partial:[1070,40,2050],archivePreserved:true});
+    }],
     ['F2.1 Reserva confirma só os aportes selecionados e mantém os saldos', async () => {
       await fresh();await login('A');
       const r=await ev(`(()=>{
@@ -2699,7 +2755,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
     }],
     ['previsão respeita data alterada de receita recorrente já lançada', async () => {
       await fresh(); await login('A');
-      const r=await ev(`(()=>{const F=finInit(),month=new Date(today.getFullYear(),today.getMonth()+1,1),p=ds(month).slice(0,7),d=n=>ds(new Date(month.getFullYear(),month.getMonth(),n));F.acc=[{id:'a',n:'Principal',ty:'cc',ini:1000}];F.primary='a';F.rec=[{id:'salary',t:'Salário',k:'in',v:2000,day:5,ini:T,ac:'a'}];F.bills=[];F.tx=[{id:'r_salary_'+p,t:'Salário remarcado',k:'in',v:2000,d:d(10),ac:'a'},{id:'other',t:'Receita antecipada',k:'in',v:500,d:d(8),ac:'a'},{id:'expense',t:'Despesa',k:'out',v:300,d:d(6),ac:'a'}];return {html:nextIncomePanel(),expected:fmt(d(8))}})()`);
+      const r=await ev(`(()=>{const F=finInit(),month=new Date(today.getFullYear(),today.getMonth()+1,1),p=ds(month).slice(0,7),d=n=>ds(new Date(month.getFullYear(),month.getMonth(),n));F.acc=[{id:'a',n:'Principal',ty:'cc',ini:1000}];F.primary='a';F.rec=[{id:'salary',t:'Salário',k:'in',v:2000,day:5,ini:ds(month),ac:'a'}];F.bills=[];F.tx=[{id:'r_salary_'+p,t:'Salário remarcado',k:'in',v:2000,d:d(10),ac:'a'},{id:'other',t:'Receita antecipada',k:'in',v:500,d:d(8),ac:'a'},{id:'expense',t:'Despesa',k:'out',v:300,d:d(6),ac:'a'}];return {html:nextIncomePanel(),expected:fmt(d(8))}})()`);
       assert.match(r.html,/700,00/);assert.ok(r.html.includes(r.expected));
     }],
     ['previsão encontra próxima receita recorrente ainda não lançada', async () => {
@@ -3666,11 +3722,11 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         fq.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
         const tx=S.fin.tx[0];
         const okNL=tx&&tx.t==='mercado'&&tx.v===85.9&&tx.d===ds(add(today,-1))&&tx.tg==='casa'&&tx.cat==='Alimentação';
-        S.view='financas';S.fvw='mes';S.ftab='lanc';render();
+        S.view='financas';S.fvw='mes';S.ftab='lanc';S.fmo=tx.d.slice(0,7)===T.slice(0,7)?0:-1;render();
         const qEl=$('#fq');qEl.value='mercado';qEl.dispatchEvent(new Event('input',{bubbles:true}));
         const okSearch=$('#txlist').textContent.includes('Mostrando 1 de')&&$('#txlist').textContent.includes('mercado');
         document.querySelector('[data-a="fclr"]').click();
-        S.ftab='contas';render();
+        S.fmo=0;S.ftab='contas';render();
         const fr=$('#frec');fr.querySelector('[name=t]').value='Academia';fr.querySelector('[name=v]').value='120';fr.querySelector('[name=day]').value='5';
         fr.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
         const rid=S.fin.rec[0].id;document.querySelector('[data-a="edrec"][data-id="'+rid+'"]').click();
@@ -3833,7 +3889,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         pDtt.value='28/12/2026';pDtt.dispatchEvent(new Event('input',{bubbles:true}));pDtt.dispatchEvent(new Event('blur',{bubbles:true}));
         const validFilled=pDtt.checkValidity();
         qaClose();
-        return {note:S.notes[0].reviewDate,goal:S.metas[0].reviewDate,read:S.reads[0].df,agOk:agText===dtBR(agDay),invOk:invText===dtBR(T),invalidEmpty,validFilled};
+        return {note:S.notes[0].reviewDate,goal:S.metas[0].reviewDate,read:S.reads[0].df,agOk:agText===dtBR(agDay),invOk:invText===dtBR(invoice(S.fin.acc[1],0).due),invalidEmpty,validFilled};
       })()`);
       assert.deepStrictEqual(r, {note:'2026-12-25',goal:'2026-12-26',read:'2026-12-27',agOk:true,invOk:true,invalidEmpty:true,validFilled:true});
     }],

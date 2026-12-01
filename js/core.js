@@ -355,7 +355,7 @@ function weeklyPlanPreview(plan){
  const missed=plan.missed.length?`<h3>Sem encaixe</h3>${plan.missed.map(({t,reason})=>`<div class="item"><div class="t">${esc(t.t||'Tarefa sem título')}<small>${reason} · ${fdur(taskMinutes(t))}${dueLabel(t)}</small></div></div>`).join('')}`:'';
  return `<h3 tabindex="-1">Prévia dos sete dias</h3>${dayRows}${missed}`;
 }
-function projectsOverview(){const names=[...new Set([...S.tasks.map(t=>t.pj),...(S.fin.tx||[]).map(t=>t.pj)].filter(Boolean))].sort();if(!names.length)return '';return `<details class="panel"><summary>Visão dos projetos</summary><p class="empty">Agrupamento pelos nomes já usados em tarefas e lançamentos. Notas e metas aparecem quando ligadas às tarefas; valores consideram cada lançamento uma vez.</p>${names.map(name=>{const tasks=S.tasks.filter(t=>t.pj===name),ids=new Set(),tx=(S.fin.tx||[]).filter(t=>t.pj===name&&t.k==='out'&&t.id&&!ids.has(t.id)&&ids.add(t.id)),refs=[...new Set(tasks.flatMap(t=>lkOf('tk:'+t.id)).filter(x=>x.startsWith('nt:')))],notes=refs.map(x=>lkItem(x)).filter(Boolean),goals=S.metas.filter(g=>tasks.some(t=>t.mt===g.id));return `<details><summary>${esc(name)} · ${tasks.filter(t=>taskReady(t)).length} tarefas pendentes · despesas ${BRL(tx.reduce((v,t)=>v+(+t.v||0),0))}</summary><p class="empty">Tarefas: ${tasks.length} · notas ligadas: ${notes.length} · metas ligadas: ${goals.length}. Despesas incluem valores futuros cadastrados.</p><div class="bar">${tasks.map(t=>`<button class="pill" data-a="lkgo" data-id="tk:${esc(t.id)}">${esc(t.t)}</button>`).join('')}${notes.map(r=>`<button class="pill" data-a="lkgo" data-id="nt:${esc(r.it.id)}">${esc(r.it.t||'Nota sem título')}</button>`).join('')}${goals.length?'<button class="pill" data-v="metas">Ver metas ligadas</button>':''}${tx.length?'<button class="pill" data-a="sgo" data-view="financas" data-tab="lanc">Ver lançamentos</button>':''}</div></details>`}).join('')}</details>`}
+function projectsOverview(){const names=[...new Set([...S.tasks.map(t=>t.pj),...(S.fin.tx||[]).map(t=>t.pj)].filter(Boolean))].sort();if(!names.length)return '';return `<details class="panel"><summary>Visão dos projetos</summary><p class="empty">Agrupamento pelos nomes já usados em tarefas e lançamentos. Notas e metas aparecem quando ligadas às tarefas; valores consideram cada lançamento uma vez.</p>${names.map(name=>{const tasks=S.tasks.filter(t=>t.pj===name),ids=new Set(),tx=(S.fin.tx||[]).filter(t=>t.pj===name&&isExpense(t)&&t.id&&!ids.has(t.id)&&ids.add(t.id)),refs=[...new Set(tasks.flatMap(t=>lkOf('tk:'+t.id)).filter(x=>x.startsWith('nt:')))],notes=refs.map(x=>lkItem(x)).filter(Boolean),goals=S.metas.filter(g=>tasks.some(t=>t.mt===g.id));return `<details><summary>${esc(name)} · ${tasks.filter(t=>taskReady(t)).length} tarefas pendentes · despesas ${BRL(tx.reduce((v,t)=>v+(+t.v||0),0))}</summary><p class="empty">Tarefas: ${tasks.length} · notas ligadas: ${notes.length} · metas ligadas: ${goals.length}. Despesas incluem valores futuros cadastrados.</p><div class="bar">${tasks.map(t=>`<button class="pill" data-a="lkgo" data-id="tk:${esc(t.id)}">${esc(t.t)}</button>`).join('')}${notes.map(r=>`<button class="pill" data-a="lkgo" data-id="nt:${esc(r.it.id)}">${esc(r.it.t||'Nota sem título')}</button>`).join('')}${goals.length?'<button class="pill" data-v="metas">Ver metas ligadas</button>':''}${tx.length?'<button class="pill" data-a="sgo" data-view="financas" data-tab="lanc">Ver lançamentos</button>':''}</div></details>`}).join('')}</details>`}
 function projectDate(v){return v===undefined||v===''||(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&ds(new Date(v+'T12:00'))===v)}
 function projectNextTask(p,tasks=S.tasks){
  return p.nextTask&&(p.refs||[]).some(r=>r.id==='tk:'+p.nextTask)?tasks.find(t=>t.id===p.nextTask&&taskReady(t)):undefined;
@@ -367,7 +367,7 @@ function projectOptions(p){const have=new Set((p.refs||[]).map(x=>x.id)),groups=
 function projectStats(p){
  const refs=[...new Set((p.refs||[]).map(x=>x.id))],rows=refs.map(ref=>({ref,item:lkItem(ref)})),seen=new Set(),tIds=new Set(),pTasks=[];
  let cost=rows.reduce((sum,r)=>{if(!r.item||r.item.ty!=='tx'||r.item.it.k!=='out'||seen.has(r.item.id))return sum;seen.add(r.item.id);return sum+(+r.item.it.v||0)},0);
- (S.fin.tx||[]).forEach(t=>{if(t.k==='out'&&p.t&&t.pj===p.t&&(!t.id||!seen.has(t.id))){if(t.id)seen.add(t.id);cost+=+t.v||0}});
+ (S.fin.tx||[]).forEach(t=>{if(isExpense(t)&&p.t&&t.pj===p.t&&(!t.id||!seen.has(t.id))){if(t.id)seen.add(t.id);cost+=+t.v||0}});
  cost=Math.round(cost*100)/100;
  rows.forEach(r=>{if(r.item&&r.item.ty==='tk'&&!tIds.has(r.item.id)){tIds.add(r.item.id);pTasks.push(r.item.it)}});
  S.tasks.forEach(t=>{if(p.t&&t.pj===p.t&&(!t.id||!tIds.has(t.id))){if(t.id)tIds.add(t.id);pTasks.push(t)}});
@@ -712,7 +712,7 @@ function reviewGuide(week=ds(add(today,-((today.getDay()+6)%7)))){
  <p>Hábitos: ${S.habits.map(h=>esc(h.n)+' · '+esc(habitInfo(h))).join(' · ')||'nenhum cadastrado'}</p></details></details>`;
 }
 function revCard(){
- const dow=(today.getDay()+6)%7,m=add(today,-dow+S.rw*7),a=ds(m),z=ds(add(m,6)),dn=S.tasks.filter(t=>t.done&&t.dd>=a&&t.dd<=z),ev=[...Array(7)].flatMap((_,i)=>evOn(ds(add(m,i)))),r=S.rev[a]||{},prefs=S.revprefs||{},days=[...Array(7)].map((_,i)=>doneOn(ds(add(m,i)))),best=Math.max(...days),bi=days.indexOf(best),hab=S.habits.reduce((sum,h)=>sum+Object.keys(h.log||{}).filter(d=>d>=a&&d<=z&&h.log[d]).length,0),expenses=(S.fin.tx||[]).filter(t=>t.k==='out'&&t.d>=a&&t.d<=z).reduce((sum,t)=>sum+(+t.v||0),0),pending=S.tasks.filter(t=>taskReady(t)&&t.due&&t.due<=z).length;
+ const dow=(today.getDay()+6)%7,m=add(today,-dow+S.rw*7),a=ds(m),z=ds(add(m,6)),dn=S.tasks.filter(t=>t.done&&t.dd>=a&&t.dd<=z),ev=[...Array(7)].flatMap((_,i)=>evOn(ds(add(m,i)))),r=S.rev[a]||{},prefs=S.revprefs||{},days=[...Array(7)].map((_,i)=>doneOn(ds(add(m,i)))),best=Math.max(...days),bi=days.indexOf(best),hab=S.habits.reduce((sum,h)=>sum+Object.keys(h.log||{}).filter(d=>d>=a&&d<=z&&h.log[d]).length,0),expenses=(S.fin.tx||[]).filter(t=>isExpense(t)&&t.d>=a&&t.d<=z).reduce((sum,t)=>sum+(+t.v||0),0),pending=S.tasks.filter(t=>taskReady(t)&&t.due&&t.due<=z).length;
  const remaining=S.tasks.filter(t=>taskReady(t)&&((t.due&&t.due<=z)||(t.hd&&t.hd<=z)||(!t.due&&!t.hd)));
  return `<div class="panel" data-card="rev"><h2>Revisão semanal</h2><div class="top" style="margin:0 0 var(--space-2)"><strong>${fmt(a)} a ${fmt(z)}${S.rw===0?' (esta semana)':''}</strong><span class="actions"><button class="x" data-a="rw" data-id="-1" aria-label="Semana anterior">‹</button><button class="x" data-a="rw" data-id="0" aria-label="Esta semana">hoje</button><button class="x" data-a="rw" data-id="1" aria-label="Próxima semana">›</button></span></div>
 
@@ -748,12 +748,12 @@ function monthlyReviewData(month,through=T){
 function monthlyReviewFinances({start,end,last}){
  if(S.revprefs?.finance===false)return '';
  const year=start.slice(0,4),archived=(S.fin.archives||[]).some(a=>String(a.year)===year);
- const entries=(S.fin.tx||[]).filter(t=>(t.k==='in'||t.k==='out')&&t.d>=start&&t.d<=last);
+ const entries=(S.fin.tx||[]).filter(t=>(t.k==='in'||t.k==='out'||isInvestment(t))&&t.d>=start&&t.d<=last);
  const recorded=entries.filter(t=>t.d<=end),scheduled=entries.filter(t=>t.d>end);
  const totals=list=>{
-  const {inc,out}=sumAbated(list);
-  return `<div class="item"><span class="t">Receitas registradas</span><strong>${list.some(t=>t.k==='in')?BRL(inc):'Sem registros'}</strong></div>
-  <div class="item"><span class="t">Despesas registradas</span><strong>${list.some(t=>t.k==='out')?BRL(out):'Sem registros'}</strong></div>`;
+  const {inc,out,aporte,resgate,rendimento}=sumAbated(list);
+  return `<div class="item"><span class="t">Receitas registradas</span><strong>${list.some(isIncome)?BRL(inc):'Sem registros'}</strong></div>
+  <div class="item"><span class="t">Despesas registradas</span><strong>${list.some(isExpense)?BRL(out):'Sem registros'}</strong></div>${aporte||resgate||rendimento?`<p>Aportes ${BRL(aporte)} · Resgates ${BRL(resgate)} · Rendimentos ${BRL(rendimento)}</p>`:''}`;
  };
  const offset=(+year-today.getFullYear())*12+Number(start.slice(5,7))-1-today.getMonth();
  return `<section aria-labelledby="monthly-finance-title"><h3 id="monthly-finance-title">Finanças</h3>

@@ -308,7 +308,7 @@ function invAssetsPanel(inv,M){
     <td class="${diffPct<0?'pos':''}">${diffPct>0?'+':''}${invFmtPct(diffPct)}</td>
     <td><span class="chip ${buy?'c-g':''}">${buy?'Comprar':'Esperar'}</span></td>
     <td>${newQty>0?`<strong>+${newQty}</strong> (${BRL(aAporte)})`:aAporte>0?BRL(aAporte):'—'}</td>
-    <td><span class="bar" style="margin:0;flex-wrap:nowrap"><button type="button" class="pill" data-a="inv-buy" data-id="${esc(a.id)}">+ Aportar</button><button type="button" class="x" data-a="inv-del" data-id="${esc(a.id)}" aria-label="Excluir ${esc(a.ticker)}">×</button></span>${F.goals.length?`<select class="in" data-inv-goal="${esc(a.id)}" aria-label="Vincular à meta" style="margin-top:4px;max-width:130px"><option value="">Sem meta</option>${F.goals.map(g=>`<option value="${esc(g.id)}" ${a.goalId===g.id?'selected':''}>${esc(g.n)}</option>`).join('')}</select>`:''}</td>
+    <td><span class="bar" style="margin:0;flex-wrap:nowrap"><button type="button" class="pill" data-a="inv-buy" data-id="${esc(a.id)}">+ Aportar</button><button type="button" class="x" data-a="inv-del" data-id="${esc(a.id)}" aria-label="Excluir ${esc(a.ticker)}">×</button></span>${F.goals.length?`<select class="in" data-inv-goal="${esc(a.id)}" aria-label="Vincular à meta" style="margin-top:4px;max-width:130px"><option value="">Sem meta</option>${F.goals.map(g=>`<option value="${esc(g.id)}" ${a.goalId===g.id?'selected':''}>${esc(g.n)}</option>`).join('')}</select>`:''}${F.acc.some(x=>x.ty==='inv')?`<label class="lb">Incluído na conta<select class="in" data-inv-account="${esc(a.id)}"><option value="">Nenhuma</option>${F.acc.filter(x=>x.ty==='inv').map(x=>`<option value="${esc(x.id)}" ${a.accountId===x.id?'selected':''}>${esc(x.n)}</option>`).join('')}</select></label>`:''}</td>
    </tr>${buyForm}`;
   }).join('');
   return `<h3 class="gh">${esc(c.n)} · ${BRL(c.val)}${c.cAporte?` · Aporte sugerido: <strong>${BRL(c.cAporte)}</strong>`:''}</h3><div style="overflow-x:auto"><table class="yt"><thead><tr><th scope="col">Ativo</th><th scope="col">Cotação</th><th scope="col">Qtd</th><th scope="col">Investido</th><th scope="col">% Atual</th><th scope="col">% Alvo</th><th scope="col">Dif.</th><th scope="col">Ação</th><th scope="col">Comprar</th><th scope="col">Opções</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -390,6 +390,11 @@ function invHandleChange(i){
  const d=i.dataset;if(!d)return 0;
  const F=finInit();
  const inv=()=>invInit(F);
+ if(d.reserveMonthly!==undefined){
+  const g=F.goals.find(x=>x.id===d.reserveMonthly&&x.res),raw=i.value.trim(),value=num(raw);
+  if(g){if(!raw)delete g.monthlyTarget;else if(Number.isFinite(value)&&value>0)g.monthlyTarget=r2(value);else toast('Informe uma meta mensal maior que zero ou deixe em branco')}
+  return 1;
+ }
  if(d.invPrice||d.invQty||d.invTarget||d.invDiv12||d.invLpa||d.invVpa||d.invCeil){
   const mp=[['invPrice','price',0],['invQty','qty',0],['invTarget','target',0],['invDiv12','div12',0],['invLpa','lpa',0],['invVpa','vpa',0],['invCeil','ceilRate',0.1]];
   for(const [k,fk,min] of mp){
@@ -398,6 +403,11 @@ function invHandleChange(i){
    const v=num(i.value);if(Number.isFinite(v)&&v>=min){a[fk]=v;invSyncLinkedGoals(F)}else if(!i.value.trim()&&min===0){a[fk]=0;invSyncLinkedGoals(F)}else toast('Informe um valor válido');
    return 1;
   }
+ }
+ if(d.invAccount!==undefined){
+  const asset=inv().assets.find(a=>a.id===d.invAccount);
+  if(asset&&(!i.value||F.acc.some(a=>a.id===i.value&&a.ty==='inv')))asset.accountId=i.value;
+  return 1;
  }
  if(d.invGoal!==undefined){const a=inv().assets.find(x=>x.id===d.invGoal);if(a){a.goalId=i.value;invSyncLinkedGoals(F)}return 1}
  if(d.invClsTarget!==undefined){const c=inv().classes.find(x=>x.id===d.invClsTarget);const v=num(i.value);if(c&&Number.isFinite(v)&&v>=0&&v<=100)c.target=v;return 1}
