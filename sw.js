@@ -1,5 +1,5 @@
 // Service Worker do Meu Hub: guarda a casca do app e a fonte para abrir sem internet; Firebase e APIs vão direto à rede
-const VER='20261202s',CACHE='meuhub-v'+VER,COVERS='meuhub-covers-v1';
+const VER='20261202zi',CACHE='meuhub-v'+VER,COVERS='meuhub-covers-v1';
 const ASSETS=[
  './',
  './index.html',
@@ -11,6 +11,12 @@ const ASSETS=[
  './js/diario.js?v='+VER,
  './js/sync.js?v='+VER,
  './js/financas.js?v='+VER,
+ './js/financas-fechamento.js?v='+VER,
+ './js/financas-analises.js?v='+VER,
+ './js/financas-anual.js?v='+VER,
+ './js/financas-contas.js?v='+VER,
+ './js/financas-fluxo.js?v='+VER,
+ './js/financas-parcelas.js?v='+VER,
  './js/financas-recorrencias.js?v='+VER,
  './js/financas-simulacao.js?v='+VER,
  './js/financas-import.js?v='+VER,

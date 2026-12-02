@@ -306,3 +306,58 @@ function impRows(){
  });
  return{rows:out,bad,resTotal,cardPayTotal,instCount,instRem};
 }
+
+const RM_LABEL={c:'contém',s:'começa com',e:'é igual a',r:'corresponde à expressão'};
+/* regras de categorização */
+function ruleHit(r,t){
+ if(r.on===false)return false;const d=norm(t.t),m=norm(r.m||''),ty=r.ty||'out';let ok=true;
+ if(r.m){if(r.md==='s')ok=d.startsWith(m);else if(r.md==='e')ok=d===m;else if(r.md==='r'){try{ok=new RegExp(r.m,'i').test(String(t.t))}catch(e){ok=false}}else ok=d.includes(m)}
+ if(!ok)return false;if(ty!=='any'&&t.k!==ty)return false;
+ if(r.min!==''&&r.min!=null&&!(t.v>=+r.min))return false;if(r.max!==''&&r.max!=null&&!(t.v<=+r.max))return false;
+ if(r.ac&&(t.ac?t.ac:S.fin.acc[0].id)!==r.ac)return false;return true}
+const ruleOf=t=>finInit().rules.find(r=>ruleHit(r,t))||null;
+function applyRules(all){
+ let n=0;const F=finInit();
+ F.tx.forEach(t=>{
+  if(t.k==='tr'||isInvestment(t))return;
+  const R=ruleOf(t),canRule=R&&(t.k==='out'||R.ty==='in'||R.ty==='any');
+  if(!all&&t.cat&&t.cat!=='Outros'&&(t.k!=='in'||t.sub))return;
+  let ch=false;
+  if(canRule){
+   if(R.cat&&(t.k==='out'||R.ty==='in')&&t.cat!==R.cat){t.cat=R.cat;ch=true}
+   if(R.sub&&t.sub!==R.sub){t.sub=R.sub;ch=true}
+   else if(!t.sub){const ns=dictSub(t.t,t.k,t.cat);if(ns){t.sub=ns;ch=true}}
+   if(R.tg){const nt=normTags((t.tg||'')+','+R.tg);if(nt!==(t.tg||'')){t.tg=nt;ch=true}}
+   if(R.pj&&t.pj!==R.pj){t.pj=R.pj;ch=true}
+  }else if(t.k==='out'){
+   if(!all&&t.cat&&t.cat!=='Outros')return;
+   const H=histCat(t.t,t.k,t.id),nc=(H&&H.cat)||dictCat(t.t);
+   if(nc&&nc!=='Outros'&&t.cat!==nc){t.cat=nc;ch=true}
+   const ns=(H&&H.sub)||dictSub(t.t,t.k,t.cat||nc);
+   if(ns&&!t.sub){t.sub=ns;ch=true}
+   if(H&&H.tg){const nt=normTags((t.tg||'')+','+H.tg);if(nt!==(t.tg||'')){t.tg=nt;ch=true}}
+   if(H&&H.pj&&!t.pj){t.pj=H.pj;ch=true}
+  }else if(t.k==='in'){
+   const ns=dictSub(t.t,t.k,'Receita');
+   if(ns&&!t.sub){t.sub=ns;ch=true}
+  }
+  if(ch)n++;
+ });
+ return n;
+}
+function ruleSave(v){
+ const F=finInit(),r={m:(v.m||'').trim(),md:v.md||'c',ty:v.ty||'out',min:v.min===''||v.min==null?'':num(v.min),max:v.max===''||v.max==null?'':num(v.max),ac:v.ac||'',cat:v.cat,sub:(v.sub||'').trim(),tg:normTags(v.tg),pj:(v.pj||'').trim()};
+ if(!r.m&&r.min===''&&r.max==='')return toast('Informe um texto ou uma faixa de valor para a regra');
+ const e=FRE?F.rules.find(x=>x.id===FRE):null;
+ if(e){Object.assign(e,r);FRE=null;toast('Regra atualizada')}else{r.id=uid();r.on=true;F.rules.push(r);toast('Regra adicionada. Ela afeta '+F.tx.filter(t=>t.k!=='tr'&&ruleOf(t)===r).length+' lançamentos já existentes (use "Aplicar" para atualizá-los).')}}
+function rulesPanel(){
+ const F=finInit(),e=FRE?F.rules.find(r=>r.id===FRE):null,cnt={};
+ F.tx.forEach(t=>{if(t.k==='tr'||isInvestment(t))return;const R=ruleOf(t);if(R)cnt[R.id]=(cnt[R.id]||0)+1});
+ const when=r=>`${r.ty==='in'?'Receita':r.ty==='any'?'Qualquer lançamento':'Despesa'}${r.m?' com descrição que '+RM_LABEL[r.md||'c']+' <strong>'+esc(r.m)+'</strong>':''}${r.min!==''&&r.min!=null?' · valor de '+BRL(r.min)+' ou mais':''}${r.max!==''&&r.max!=null?' · valor de até '+BRL(r.max):''}${r.ac?' · conta '+esc(accName(r.ac)):''}`;
+ const then=r=>`${esc(r.cat||'—')}${r.sub?' › '+esc(r.sub):''}${r.tg?' · #'+r.tg.split(', ').map(esc).join(' #'):''}${r.pj?' · projeto '+esc(r.pj):''}`;
+ const sel=(v,x)=>v===x?'selected':'';
+ return `<h2>Regras de categorização</h2><p class="empty" style="padding:0 0 var(--space-2)">As regras são testadas de cima para baixo e vale a primeira que combina. Elas preenchem categoria, subcategoria, etiquetas e projeto em lançamentos com categoria automática e na importação de extratos.</p>
+ ${F.rules.map((r,i)=>`<div class="item ${r.on===false?'done':''}"><div class="t">${when(r)}<small>→ ${then(r)} · afeta ${cnt[r.id]||0} lançamentos${r.on===false?' · desativada':''}</small></div><button class="x" data-a="rmv" data-id="${r.id}" data-n="-1" aria-label="Subir" ${i?'':'disabled'}>▲</button><button class="x" data-a="rmv" data-id="${r.id}" data-n="1" aria-label="Descer" ${i<F.rules.length-1?'':'disabled'}>▼</button><button class="x" data-a="rtog" data-id="${r.id}" aria-label="Ativar ou desativar" title="Ativar ou desativar">${r.on===false?'○':'●'}</button><button class="x" data-a="redit" data-id="${r.id}" aria-label="Editar regra">✎</button><button class="x" data-a="delrule" data-id="${r.id}" aria-label="Excluir regra">×</button></div>`).join('')||'<p class="empty">Exemplo: despesa cuja descrição contém "uber" → Transporte › App, etiqueta #trabalho.</p>'}
+ <form class="bar" id="frule" style="margin:var(--space-2) 0 0"><select class="in" name="ty" aria-label="Tipo"><option value="out" ${sel(e&&e.ty||'out','out')}>Despesa</option><option value="in" ${sel(e&&e.ty,'in')}>Receita</option><option value="any" ${sel(e&&e.ty,'any')}>Qualquer</option></select><select class="in" name="md" aria-label="Condição"><option value="c" ${sel(e&&e.md,'c')}>contém</option><option value="s" ${sel(e&&e.md,'s')}>começa com</option><option value="e" ${sel(e&&e.md,'e')}>é igual a</option><option value="r" ${sel(e&&e.md,'r')}>expressão (regex)</option></select><input class="in grow" name="m" placeholder="Texto da descrição" value="${e?esc(e.m||''):''}"><input data-fin-private class="in" name="min" type="number" step="any" placeholder="Valor mín." value="${e&&e.min!==''?e.min:''}" style="width:110px"><input data-fin-private class="in" name="max" type="number" step="any" placeholder="Valor máx." value="${e&&e.max!==''?e.max:''}" style="width:110px"><select class="in" name="ac" aria-label="Conta"><option value="">Qualquer conta</option>${accOpts(e&&e.ac)}</select><select class="in" name="cat" aria-label="Categoria">${FC.map(c=>`<option ${e&&e.cat===c?'selected':''}>${c}</option>`).join('')}</select><input class="in" name="sub" list="subl" placeholder="Subcategoria" value="${e?esc(e.sub||''):''}"><input class="in" name="tg" list="alltags" placeholder="Etiquetas" value="${e?esc(e.tg||''):''}"><input class="in" name="pj" list="pjl" placeholder="Projeto" value="${e?esc(e.pj||''):''}"><button class="pill dark">${e?'Salvar regra':'Adicionar regra'}</button>${e?'<button type="button" class="pill" data-a="rcancel">Cancelar</button>':''}</form>
+ <div class="bar" style="margin:var(--space-2) 0 0"><input class="in grow" id="rtest" placeholder="Testar: digite uma descrição, como UBER *TRIP"><input data-fin-private class="in" id="rtv" type="number" step="any" placeholder="Valor" style="width:110px"></div><p id="rtestout" class="empty" style="padding:0 0 var(--space-2)"></p>
+ <div class="bar"><button class="pill" data-a="rulesapply">Categorizar lançamentos em "Outros"</button><button class="pill${RARM?' dark':''}" data-a="rapplyall">${RARM?'Confirmar: recategorizar todos':'Recategorizar todos os lançamentos'}</button>${RARM?'<button class="pill" data-a="rcancelall">Cancelar</button>':''}</div>`}

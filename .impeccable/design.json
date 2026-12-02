@@ -1,6 +1,6 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-22T14:02:04.167Z",
+  "generatedAt": "2026-12-02T18:32:03.525Z",
   "title": "Design System: Meu Hub",
   "extensions": {
     "colorMeta": {
@@ -394,7 +394,7 @@
       "refersTo": "button-primary",
       "description": "A ação principal de uma área: Lançar, Começar, Criar. Uma por área.",
       "html": "<button class=\"ds-btn-primary\">Lançar</button>",
-      "css": ".ds-btn-primary{font-family:Outfit,system-ui,sans-serif;font-size:15px;background:var(--acc,#8350C4);color:var(--onacc,#ffffff);border:1px solid var(--acc,#8350C4);border-radius:999px;padding:7px 14px;cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease,transform .12s ease;}.ds-btn-primary:hover{background:color-mix(in srgb,var(--acc,#8350C4) 88%,#000)}.ds-btn-primary:active{transform:scale(.97)}.ds-btn-primary:focus-visible{outline:2px solid var(--ink,#161616);outline-offset:2px;}"
+      "css": ".ds-btn-primary{font:inherit;background:var(--acc,#8350C4);color:var(--onacc,#fff);border:1px solid var(--acc,#8350C4);border-radius:999px;padding:8px 16px;min-height:44px;cursor:pointer}.ds-btn-primary:hover{filter:brightness(.94)}.ds-btn-primary:focus-visible{outline:2px solid var(--ink,#161616);outline-offset:2px}"
     },
     {
       "name": "Botão secundário",
@@ -402,7 +402,7 @@
       "refersTo": "button-secondary",
       "description": "Ações de apoio e filtros não selecionados: contorno de tinta sobre papel.",
       "html": "<button class=\"ds-btn-secondary\">Mais opções</button>",
-      "css": ".ds-btn-secondary{font-family:Outfit,system-ui,sans-serif;font-size:15px;background:var(--card,#fbfdfe);color:var(--ink,#161616);border:1px solid var(--ink,#161616);border-radius:999px;padding:7px 14px;cursor:pointer;transition:background-color .15s ease,color .15s ease,border-color .15s ease,transform .12s ease;}.ds-btn-secondary:hover{background:var(--panel,#dbe9f1)}.ds-btn-secondary:active{transform:scale(.97)}.ds-btn-secondary:focus-visible{outline:2px solid var(--ink,#161616);outline-offset:2px;}.ds-btn-secondary:disabled{opacity:.4;cursor:default}"
+      "css": ".ds-btn-secondary{font:inherit;background:var(--card,#fbfdfe);color:var(--ink,#161616);border:1px solid var(--line,#d9d2bf);border-radius:999px;padding:8px 16px;min-height:44px;cursor:pointer}.ds-btn-secondary:hover{background:color-mix(in srgb,var(--ink,#161616) 6%,var(--card,#fbfdfe));border-color:var(--ink,#161616)}.ds-btn-secondary:focus-visible{outline:2px solid var(--ink,#161616);outline-offset:2px}.ds-btn-secondary:disabled{opacity:.4}"
     },
     {
       "name": "Botão de ícone",
@@ -418,7 +418,7 @@
       "refersTo": "input",
       "description": "Campo de texto: papel, linha de areia, cantos de 12px.",
       "html": "<input class=\"ds-input\" placeholder=\"Descrição\" aria-label=\"Descrição\">",
-      "css": ".ds-input{font-family:Outfit,system-ui,sans-serif;font-size:15px;background:var(--card,#fbfdfe);color:var(--ink,#161616);border:1px solid var(--line,#d9d2bf);border-radius:12px;padding:9px 12px;min-width:220px}.ds-input::placeholder{color:var(--mute,#655f50)}.ds-input:focus{outline:2px solid var(--ink,#161616);outline-offset:2px;}"
+      "css": ".ds-input{font:inherit;font-size:1rem;background:var(--card,#fbfdfe);color:var(--ink,#161616);border:1px solid var(--line,#d9d2bf);border-radius:12px;padding:8px 12px;min-width:0}.ds-input::placeholder{color:var(--mute,#655f50)}.ds-input:focus-visible{outline:2px solid var(--ink,#161616);outline-offset:2px}"
     },
     {
       "name": "Busca global",
@@ -426,7 +426,7 @@
       "refersTo": "search-field",
       "description": "A pílula de busca no topo de todas as telas.",
       "html": "<input class=\"ds-search\" type=\"search\" placeholder=\"Buscar em tudo… (Ctrl+K: comandos)\" aria-label=\"Buscar\">",
-      "css": ".ds-search{font-family:Outfit,system-ui,sans-serif;font-size:15px;background:var(--card,#fbfdfe);color:var(--ink,#161616);border:1px solid var(--line,#d9d2bf);border-radius:999px;padding:11px 18px;width:320px}.ds-search::placeholder{color:var(--mute,#655f50)}.ds-search:focus{outline:2px solid var(--ink,#161616);outline-offset:2px;}"
+      "css": ".ds-search{font:inherit;background:var(--card,#fbfdfe);color:var(--ink,#161616);border:1px solid var(--line,#d9d2bf);border-radius:999px;padding:12px 16px;max-width:100%}.ds-search::placeholder{color:var(--mute,#655f50)}.ds-search:focus-visible{outline:2px solid var(--ink,#161616);outline-offset:2px}"
     },
     {
       "name": "Chips de categoria",
@@ -471,8 +471,13 @@
         "section": "colors"
       },
       {
-        "name": "The One Family Rule",
-        "body": "Só Outfit. A ênfase vem do peso 600 ou do tamanho, nunca de itálico decorativo, de uma segunda fonte ou de cor no texto corrido.",
+        "name": "The Palette Contract",
+        "body": "Nenhum componente usa hex fixo para superfície, texto ou acento. Tudo passa pelas variáveis, para funcionar nas 5 paletas, no claro e no escuro, no menu suave ou forte e no alto contraste. As exceções são o coral (`--neg`) e o texto dos chips (`#161616`, porque as tintas são sempre claras).",
+        "section": "colors"
+      },
+      {
+        "name": "The Two-Voice Type Rule",
+        "body": "`Outfit` para tudo que é dado, lista, botão, número e título principal; `Instrument Serif` em itálico para a saudação, os subtítulos de tela e as citações breves do cartão Frase do dia. Valores, formulários e parágrafos usam Outfit.",
         "section": "typography"
       },
       {
@@ -488,6 +493,7 @@
       "**Do** reservar o lilás cheio para uma ação principal por área, o item ativo e o progresso (The One Lilac Rule).",
       "**Do** usar o contorno de 2px em Tinta, afastado 2px, como foco de todo controle novo.",
       "**Do** respeitar \"menos movimento\" e o alto contraste (`data-hc`) que já existem em Aparência.",
+      "**Do** limitar `Instrument Serif` à saudação, aos subtítulos e às citações breves de Frase do dia.",
       "**Do** manter números tabulares e os formatos brasileiros (R$ 1.234,56 e dd/mm/aaaa)."
     ],
     "donts": [
@@ -496,7 +502,6 @@
       "**Don't** parecer painel corporativo: nada de cinza frio, tabelas densas sem respiro ou números brigando por atenção.",
       "**Don't** parecer app infantil: nada de cores saturadas fora do acento, ilustrações bobas ou emoji no lugar de ícones.",
       "**Don't** parecer neon/gamer: nada de preto puro com brilho, gradientes fortes ou efeitos de luz.",
-      "**Don't** trazer uma segunda família de fonte ou itálico decorativo.",
       "**Don't** colocar bordas grossas ou faixas coloridas laterais em cards e alertas."
     ]
   }

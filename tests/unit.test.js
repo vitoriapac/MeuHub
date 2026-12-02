@@ -99,7 +99,7 @@ function createAppSandbox() {
   ctx.globalThis = ctx;
 
   vm.createContext(ctx);
-  for (const file of ['js/core.js', 'js/projetos.js', 'js/habitos.js', 'js/diario.js', 'js/sync.js', 'js/financas.js', 'js/financas-recorrencias.js', 'js/financas-simulacao.js', 'js/financas-import.js', 'js/financas-invest.js']) {
+  for (const file of ['js/core.js', 'js/projetos.js', 'js/habitos.js', 'js/diario.js', 'js/sync.js', 'js/financas.js', 'js/financas-fechamento.js', 'js/financas-analises.js', 'js/financas-anual.js', 'js/financas-contas.js', 'js/financas-fluxo.js', 'js/financas-parcelas.js', 'js/financas-recorrencias.js', 'js/financas-simulacao.js', 'js/financas-import.js', 'js/financas-invest.js']) {
     const code = fs.readFileSync(path.join(ROOT, file), 'utf8');
     vm.runInContext(code, ctx, { filename: file });
   }

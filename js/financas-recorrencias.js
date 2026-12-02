@@ -61,3 +61,48 @@ function genRec0(){
  return n}
 function recReminder(r){let y=today.getFullYear(),m=today.getMonth();if(r.day<today.getDate())m++;const d=ds(new Date(y,m,Math.min(r.day,dimOf(y,m)))),eid=uid();S.events.push({id:eid,t:'Conta: '+r.t,d,h:'09:00',e:'',r:'m',rm:'',c:'p',billDay:r.day,until:r.end||'',finRec:r.id,skip:r.skip||[],pauses:r.pauses||[]});finInit().bills.push({id:uid(),n:r.t,v:r.v,day:r.day,eid,rec:r.id,ac:r.ac,end:r.end||''})}
 function recReminderUpdate(r){const b=finInit().bills.find(x=>x.rec===r.id);if(!b)return;Object.assign(b,{n:r.t,v:r.v,day:r.day,ac:r.ac,end:r.end||''});const e=S.events.find(x=>x.id===b.eid);if(e){const y=+e.d.slice(0,4),m=+e.d.slice(5,7)-1;e.t='Conta: '+r.t;e.billDay=r.day;e.until=r.end||'';e.finRec=r.id;e.skip=r.skip||[];e.pauses=r.pauses||[];e.d=ds(new Date(y,m,Math.min(r.day,dimOf(y,m))))}}
+
+function recurringEndLabel(r){
+ if(!r.end)return '';
+ const month=new Date(r.end.slice(0,7)+'-01T12:00');
+ for(let i=0;i<=(r.skip||[]).length+1;i++){
+  const m=new Date(month.getFullYear(),month.getMonth()-i,1);
+  const date=ds(new Date(m.getFullYear(),m.getMonth(),Math.min(r.day,dimOf(m.getFullYear(),m.getMonth()))));
+  if(date<r.ini)break;
+  if(recurringAllowed(r,date))return ' · repete até '+datePt(r.end)+' · último vencimento '+datePt(date);
+ }
+ return ' · repete até '+datePt(r.end);
+}
+function recurringInfo(r){const next=nextRecurringDate(r),F=finInit(),pause=(r.pauses||[]).filter(p=>p.from<=T&&p.until>=T&&(!r.end||r.end>=T)).map(p=>p.until).sort().pop();
+ const last=F.tx.filter(t=>t.rc===r.id&&t.d<=T).sort((a,b)=>b.d.localeCompare(a.d))[0];return (pause?'Pausa até '+datePt(pause)+' · ':'')+(next?'Próxima: '+fmt(next):'Sem próxima cobrança')+(last&&+last.v!==+r.v?' · último lançamento '+BRL(last.v)+'; valor atual '+BRL(r.v):'')}
+
+function recPriceAlert(r){
+ if(!r||r.k!=='out')return null;
+ const F=finInit(),key=norm(cleanDesc(r.t));
+ const last=F.tx.filter(t=>t.k==='out'&&t.d<=T&&(t.rc===r.id||(key&&norm(cleanDesc(t.t))===key))).sort((a,b)=>b.d.localeCompare(a.d))[0];
+ if(!last||Math.abs((+last.v||0)-(+r.v||0))<.01)return null;
+ return{last,diff:r2((+last.v||0)-(+r.v||0))};
+}
+function detectRecurring(){
+ const F=finInit(),recKeys=new Set(F.rec.map(r=>norm(cleanDesc(r.t)))),dismissed=new Set(F.recDismiss||[]);
+ const isRes=s=>/^(reserva por gasto|reserva programada|dinheiro reservado)\b/.test(norm(s));
+ const grp={};
+ F.tx.forEach(t=>{
+  if(t.k!=='out'||isRes(t.t))return;
+  const disp=cleanDesc(t.t)||t.t,key=norm(disp)||norm(t.t);
+  if(!key||recKeys.has(key)||dismissed.has(key))return;
+  (grp[key]=grp[key]||[]).push({...t,disp});
+ });
+ const subFix=new Set(['Internet e telefone','Contas da casa','Habitação','Academia']);
+ return Object.entries(grp).map(([key,items])=>{
+  if(items.some(x=>x.rc))return null;
+  items.sort((a,b)=>b.d.localeCompare(a.d));
+  const latest=items[0],months=new Set(items.map(x=>x.d.slice(0,7))).size;
+  if(!(latest.cat==='Assinaturas'||subFix.has(latest.sub)||months>=2))return null;
+  return{key,t:latest.disp,v:latest.v,cat:latest.cat,sub:latest.sub||'',ac:accId(latest),day:+latest.d.slice(8),months,count:items.length,latestDate:latest.d};
+ }).filter(Boolean).sort((a,b)=>(b.months>=2)-(a.months>=2)||b.count-a.count||b.v-a.v).slice(0,8);
+}
+function detectedRecPanel(){
+ const L=detectRecurring();if(!L.length)return '';
+ return `<details style="margin:var(--space-2) 0" data-det-rec open><summary>Sugestões do extrato (${L.length})</summary><p class="empty" style="padding:var(--space-1) 0">Assinaturas e despesas repetidas encontradas nos lançamentos para cadastrar no fluxo previsto.</p>${L.map(c=>`<div class="item"><div class="t"><strong>${esc(c.t)}</strong><small>${esc(c.cat)}${c.sub?' › '+esc(c.sub):''} · dia ${c.day} · ${c.months>1?c.months+' meses no histórico':c.count+'x no extrato'}</small></div><strong>${BRL(c.v)}</strong><button class="pill dark" data-a="recadd-det" data-id="${esc(c.key)}">Cadastrar recorrente</button><button class="x" data-a="recdismiss-det" data-id="${esc(c.key)}" aria-label="Ignorar sugestão ${esc(c.t)}" title="Ignorar">×</button></div>`).join('')}</details>`;
+}

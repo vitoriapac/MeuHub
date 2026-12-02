@@ -25,7 +25,7 @@ const NAV={
 const navSymbol=icon=>'<b aria-hidden="true">'+ic(icon,20)+'</b>';
 const navContent=k=>navSymbol(NAV[k].icon)+'<span>'+NAV[k].n+'</span>';
 const LOCK=['dash','menu'],BARMAX=5;
-const menuDef=()=>({groups:[{id:'plan',n:'Planejar',items:['dash','hoje','rotina','avisos','agenda','tarefas','projetos','metas','habitos']},{id:'reg',n:'Registrar',items:['notas','arquivados','leituras','diario','links','etiquetas']},{id:'din',n:'Dinheiro',items:['financas']},{id:'sis',n:'Sistema',items:['aparencia','backup','lixeira','menu']}],hidden:[],bar:['dash','hoje','agenda','notas','tarefas']});
+const menuDef=()=>({groups:[{id:'day',n:'Dia a dia',items:['dash','hoje','agenda','tarefas','financas']},{id:'plan',n:'Planejar',items:['rotina','avisos','projetos','metas','habitos']},{id:'reg',n:'Registrar',items:['notas','arquivados','leituras','diario','links','etiquetas']},{id:'sis',n:'Sistema',items:['aparencia','backup','lixeira','menu']}],hidden:[],bar:['dash','hoje','agenda','notas','tarefas']});
 function menuCfg(){const m=S.menu&&Array.isArray(S.menu.groups)?JSON.parse(JSON.stringify(S.menu)):menuDef();m.hidden=(m.hidden||[]).filter(k=>NAV[k]&&!LOCK.includes(k));m.bar=(m.bar||[]).filter(k=>NAV[k]).slice(0,BARMAX);
  m.groups.forEach(g=>{g.items=g.items.filter(k=>NAV[k])});const all=new Set(m.groups.flatMap(g=>g.items)),miss=Object.keys(NAV).filter(k=>!all.has(k));
  if(miss.includes('projetos')){(m.groups.find(g=>g.id==='plan')||m.groups[m.groups.length-1]).items.push('projetos');miss.splice(miss.indexOf('projetos'),1)}if(miss.length)(m.groups.find(g=>g.id==='sis')||m.groups[m.groups.length-1]).items.push(...miss);return m}

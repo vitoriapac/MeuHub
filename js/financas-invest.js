@@ -1,5 +1,97 @@
 // investimentos: carteira, balanceamento em 2 níveis, proventos, valuation, metas e cotações
 /* ===== Investimentos: carteira, balanceamento 2 niveis, proventos, valuation e cotacoes automaticas ===== */
+const INVEST_LABELS={aporte:'Aporte',resgate:'Resgate',rendimento:'Rendimento'};
+const isInvestment=t=>Object.hasOwn(INVEST_LABELS,t.investOp);
+const isExpense=t=>t.k==='out'&&!isInvestment(t);
+const isIncome=t=>t.k==='in'&&!isInvestment(t);
+function investmentTotals(list){
+ const cents={aporte:0,resgate:0,rendimento:0};
+ for(const t of list)if(isInvestment(t))cents[t.investOp]+=Math.round(t.v*100);
+ return Object.fromEntries(Object.entries(cents).map(([op,value])=>[op,value/100]));
+}
+function investmentRows(F){
+ return F.tx.concat((F.archives||[]).flatMap(a=>a.investments||[]));
+}
+function investmentPosition(F,goal,until=T,externalOnly=false){
+ const entries=investmentRows(F).filter(t=>isInvestment(t)&&t.investGoal===goal&&t.d<=until&&!t.investCovered&&(!externalOnly||!t.investAccount));
+ const {aporte,resgate,rendimento}=investmentTotals(entries);
+ return r2(aporte-resgate+rendimento);
+}
+
+function investmentForm(F,t=null,convert=false,goal=''){
+ const accounts=F.acc.filter(a=>a.ty!=='card');
+ const op=t?.investOp||'aporte',selected=t?.investGoal||goal;
+ const source=op==='resgate'&&t?.k==='tr'?t.to:t?.ac;
+ const position=t?.investAccount||(convert&&t.k==='tr'?t.to:'');
+ const options=(rows,value)=>rows.map(([id,label])=>`<option value="${esc(id)}" ${value===id?'selected':''}>${esc(label)}</option>`).join('');
+ const accountOptions=accounts.map(a=>[a.id,a.n]);
+ const goals=F.goals.map(g=>[g.id,g.n]);
+ if(!F.goals.some(g=>g.res))goals.unshift(['reserve','Reserva de emergência']);
+ return `<form class="bar" data-fin-invest-move="1" data-edit="${esc(t?.id||'')}" data-convert="${convert?'1':''}">
+ <label class="lb">Operação<select class="in" name="op">${options(Object.entries(INVEST_LABELS),op)}</select></label>
+ <label class="lb">Descrição<input class="in" name="t" value="${esc(t?.t||'')}" required></label>
+ <label class="lb">Valor<input class="in" name="v" data-fin-private value="${esc(t?.v??'')}" inputmode="decimal" required></label>
+ <label class="lb">Data<input class="in" name="d" type="date" value="${esc(t?.d||T)}" required></label>
+ <label class="lb">Meta<select class="in" name="goal"><option value="">Sem meta</option>${options(goals,selected==='reserve'?F.goals.find(g=>g.res)?.id||selected:selected)}</select></label>
+ <label class="lb">Conta do aporte ou resgate<select class="in" name="account">${options(accountOptions,source||S.fac)}</select></label>
+ <label class="lb">Conta onde está investido<select class="in" name="position"><option value="">Investimento fora das contas cadastradas</option>${options(accountOptions,position)}</select></label>
+ <p class="empty">Escolha a mesma conta nos dois campos para separar uma parte do saldo disponível. Rendimentos vão para a conta onde o valor está investido.</p>
+ <label><input type="checkbox" name="covered" ${t?.investCovered?'checked':''}> O valor já está incluído no saldo da meta ou carteira</label>
+ ${convert?'<label><input type="checkbox" name="confirm" required> Conferi se já existe um aporte ou transferência correspondente</label>':''}
+ <button class="pill dark">Salvar investimento</button>${t&&!convert?'<button type="button" class="pill" data-a="fcancel">Cancelar</button>':''}</form>`;
+}
+function canConvertInvestment(t){
+ return t&&!isInvestment(t)&&!t.pc&&!t.rc&&!t.invoice&&!t.rb&&!t.refundOf&&
+  (t.k==='out'&&['Reserva','Outros'].includes(t.cat)||t.k==='tr'&&!t.statementRefs?.length);
+}
+function saveInvestment(f,v){
+ const F=finInit(),old=F.tx.find(t=>t.id===f.dataset.edit),convert=!!f.dataset.convert;
+ const value=r2(num(v.v)),date=new Date(v.d+'T12:00:00');
+ const account=F.acc.find(a=>a.id===v.account&&a.ty!=='card'),position=F.acc.find(a=>a.id===v.position&&a.ty!=='card');
+ const invalidAccount=v.position&&!position||v.op!=='rendimento'&&!account;
+ if(!Object.hasOwn(INVEST_LABELS,v.op)||!v.t.trim()||!(value>0)||!Number.isSafeInteger(centsOf(value))||
+   Number.isNaN(+date)||ds(date)!==v.d||invalidAccount||(f.dataset.edit&&!old)||
+   (v.goal&&v.goal!=='reserve'&&!F.goals.some(g=>g.id===v.goal))||
+   (convert?(!v.confirm||!canConvertInvestment(old)):old&&!isInvestment(old))){
+  toast('Confira a operação, a data, o valor e as contas.');return 'stop';
+ }
+ const goal=v.goal==='reserve'?(F.goals.find(g=>g.res)?.id||'reserve'):v.goal;
+ const reserve=goal==='reserve'||F.goals.some(g=>g.res&&g.id===goal);
+ const move={t:v.t.trim(),v:value,d:v.d,cat:reserve?'Reserva':'Investimento',investOp:v.op,
+  investGoal:goal,investAccount:position?.id||'',investCovered:!!v.covered};
+ if(v.op==='rendimento')Object.assign(move,{k:position?'in':'iv',ac:position?.id||'',to:''});
+ else if(position===account)Object.assign(move,{k:'iv',ac:account.id,to:''});
+ else if(position)Object.assign(move,{k:'tr',ac:v.op==='aporte'?account.id:position.id,to:v.op==='aporte'?position.id:account.id});
+ else Object.assign(move,{k:v.op==='aporte'?'out':'in',ac:account.id,to:''});
+ if(convert){
+  if(old.k!==move.k||accId(old)!==move.ac||(old.to||'')!==move.to||old.d!==move.d||old.v!==move.v||old.t!==move.t){
+   toast('A conversão preserva descrição, data, valor e contas do lançamento.');return 'stop';
+  }
+  move.investPreviousCat=old.cat;
+ }
+ const index=old?F.tx.indexOf(old):0;
+ const next=old?{...old,...move}:{id:uid(),...move};
+ if(old&&!convert){delete next.checked;delete next.investPreviousCat}
+ if(old)F.tx[index]=next;
+ else F.tx.unshift(next);
+ if(!save()){
+  if(old)F.tx[index]=old;
+  else F.tx.shift();
+  toast('Não foi possível salvar o investimento. Confira o espaço disponível e tente novamente.');
+  return 'stop';
+ }
+ FED=null;
+ toast(INVEST_LABELS[v.op]+' registrado');
+}
+function investmentReview(F,t){
+ if(isInvestment(t)&&t.investPreviousCat)return `<button class="pill" data-a="investment-undo" data-id="${esc(t.id)}">Desfazer classificação histórica</button>`;
+ if(!canConvertInvestment(t))return '';
+ const matches=F.tx.filter(x=>x!==t&&x.d===t.d&&centsOf(x.v)===centsOf(t.v)&&(isInvestment(x)||x.k==='tr'));
+ return `<details><summary>Revisar como investimento</summary><p>A conversão muda os totais de receitas e despesas e preserva os saldos das contas.</p>
+ ${matches.length?'<p>Possíveis registros correspondentes · '+matches.map(x=>esc(x.t)).join(', ')+'</p>':''}
+ ${investmentForm(F,t,true,'reserve')}</details>`;
+}
+
 const INV_DEF_CLS=[
  {id:'acoes',n:'Ações BR',target:40,thesis:'Ações sólidas e focadas em pagamentos de dividendos'},
  {id:'fiis',n:'FIIs',target:40,thesis:'70% investidos em FIIs de Tijolos e 30% em Papel'},
@@ -271,18 +363,18 @@ function invKpiPanel(inv,M){
  </div>`;
 }
 function invMacroPanel(inv,M){
- const sumT=inv.classes.reduce((s,c)=>s+(+c.target||0),0);
+ const sumT=inv.classes.reduce((s,c)=>s+(+c.target||0),0),simulation=!inv.assets.length;
  const rows=M.clsRows.map(r=>`<tr>
   <th scope="row" style="text-align:left">${esc(r.n)}</th>
   <td>${BRL(r.val)}</td>
   <td>${invFmtPct(r.curPct)}</td>
   <td><input class="in" type="number" step="1" min="0" max="100" data-inv-cls-target="${esc(r.id)}" value="${r.tgtPct}" aria-label="% Objetivo ${esc(r.n)}" style="width:74px"></td>
   <td class="${r.diffPct<0?'pos':r.diffPct>0?'neg':''}">${r.diffPct>0?'+':''}${invFmtPct(r.diffPct)}</td>
-  <td><span class="chip ${r.buy?'c-g':''}">${r.buy?'Comprar':'Esperar'}</span></td>
+  <td><span class="chip ${r.buy?'c-g':''}">${simulation?'Simulação':r.buy?'Comprar':'Esperar'}</span></td>
   <td><strong>${BRL(r.cAporte)}</strong></td>
  </tr>`).join('');
  return `<div class="panel c2"><h2>Carteira Atual × Ideal</h2>${invDonutSvg(M.clsRows,M.gross)}<p class="empty" style="padding:var(--space-2) 0 0">Soma das metas: <strong>${invFmtPct(sumT)}</strong>${Math.abs(sumT-100)>.1?' (ajuste para 100%)':''}.</p></div>
- <div class="panel c4"><h2>Rebalanceamento Macro</h2><p class="empty" style="padding:0 0 var(--space-2)">Distribuição sugerida do aporte de <strong>${BRL(M.aporte)}</strong> conforme as metas abaixo:</p><div style="overflow-x:auto"><table class="yt"><thead><tr><th scope="col">Segmento</th><th scope="col">Total</th><th scope="col">% Atual</th><th scope="col">% Ideal</th><th scope="col">Dif.</th><th scope="col">Ação</th><th scope="col">Aportar</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
+ <div class="panel c4"><h2>Rebalanceamento Macro</h2><p class="empty" style="padding:0 0 var(--space-2)">${simulation?'Sem ativos cadastrados, esta é uma simulação com o aporte e as metas atuais. Confira os valores antes de usar os resultados.':'Distribuição estimada conforme suas metas e o aporte informado.'} Aporte: <strong>${BRL(M.aporte)}</strong>.</p><div style="overflow-x:auto"><table class="yt inv-macro-table"><thead><tr><th scope="col">Segmento</th><th scope="col">Total</th><th scope="col">% Atual</th><th scope="col">% Ideal</th><th scope="col">Dif.</th><th scope="col">Ação</th><th scope="col">Aportar</th></tr></thead><tbody>${rows}</tbody></table></div></div>`;
 }
 function invSettingsFields(inv,M){
  return `<div class="bar" style="margin:0 0 var(--space-2)"><label class="lb" style="margin:0">Aporte do mês (R$)<input data-fin-private class="in" data-inv-cfg="aporte" inputmode="decimal" value="${M.aporte.toFixed(2).replace('.',',')}" style="width:120px"></label><label class="lb" style="margin:0">Cotação Dólar (R$)<input data-fin-private class="in" data-inv-cfg="usd" inputmode="decimal" value="${M.usd.toFixed(2).replace('.',',')}" style="width:110px"></label><label class="lb" style="margin:0">Caixa / Dividendos (R$)<input data-fin-private class="in" data-inv-cfg="cash" inputmode="decimal" value="${M.cash.toFixed(2).replace('.',',')}" style="width:130px"></label><label class="lb" style="margin:0">Total Investido / Custo (R$)<input data-fin-private class="in" data-inv-cfg="costTotal" inputmode="decimal" value="${(+inv.cfg.costTotal||0)?(+inv.cfg.costTotal).toFixed(2).replace('.',','):''}" placeholder="Automático" style="width:140px"></label></div>`;
@@ -325,7 +417,7 @@ function invProventosPanel(inv){
  const yrAvg=list.length?r2(yrTot/list.length):0;
  const mBars=Array.from({length:12},(_,i)=>{const ym=yr+'-'+hm2(i+1),it=sorted.find(d=>d.ym===ym);return{m:MES[i],v:it?+it.v:0}});
  const mx=Math.max(1,...mBars.map(x=>x.v));
- const bars=!allY?`<div style="display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;align-items:end;height:52px;margin:var(--space-2) 0" role="img" aria-label="Proventos mês a mês em ${yr}">${mBars.map(x=>`<div style="display:flex;flex-direction:column;align-items:center;gap:2px" title="${x.m}: ${BRL(x.v)}"><div style="width:100%;height:${x.v?Math.max(4,Math.round(x.v/mx*34)):2}px;border-radius:3px;background:${x.v?'var(--green)':'var(--line)'}"></div><small style="font-size:10px;opacity:${x.v?1:.55}">${x.m}</small></div>`).join('')}</div>`:'';
+ const bars=!allY?`<div class="inv-div-chart-scroll"><div class="inv-div-chart" role="img" aria-label="Proventos mês a mês em ${yr}">${mBars.map(x=>`<div style="display:flex;flex-direction:column;align-items:center;gap:2px" title="${x.m}: ${BRL(x.v)}"><div style="width:100%;height:${x.v?Math.max(4,Math.round(x.v/mx*34)):2}px;border-radius:3px;background:${x.v?'var(--green)':'var(--line)'}"></div><small>${x.m}</small></div>`).join('')}</div></div>`:'';
  const tRows=list.map(d=>{
   const idx=sorted.indexOf(d),prev=idx>0?+sorted[idx-1].v:null;
   const dR=prev!==null?r2(+d.v-prev):null,dPct=prev>0?((+d.v-prev)/prev*100):null;

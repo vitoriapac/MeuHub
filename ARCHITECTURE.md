@@ -9,7 +9,7 @@ Este documento descreve como o **Meu Hub** é construído por dentro: a divisão
 O Meu Hub segue uma arquitetura **zero-build, local-first e sem dependências de execução (zero-npm)**:
 
 - **Sem etapa de compilação:** os arquivos `.html`, `.css` e `.js` da pasta raiz são servidos exatamente como estão pelo GitHub Pages (`https://vitoriapac.github.io/MeuHub/`) ou por qualquer servidor estático local (`python -m http.server 8080`).
-- **Scripts clássicos em escopo global compartilhado:** em vez de bundlers ou ES Modules (`import`/`export`), os 25 arquivos JavaScript são carregados em sequência determinística no `index.html`. Símbolos globais curtos (`S`, `V`, `PAL`, `render`, `save`, `$`, `esc`, `toast`) funcionam como a API interna entre os módulos.
+- **Scripts clássicos em escopo global compartilhado:** em vez de bundlers ou ES Modules (`import`/`export`), os 31 arquivos JavaScript são carregados em sequência determinística no `index.html`. Símbolos globais curtos (`S`, `V`, `PAL`, `render`, `save`, `$`, `esc`, `toast`) funcionam como a API interna entre os módulos.
 - **Local-first com sincronização em nuvem:** toda leitura e escrita da interface acontece instantaneamente sobre o objeto em memória `S` e no `localStorage` (`hub-v1`). O Firebase Firestore atua como camada de replicação assíncrona em segundo plano, com mescla automática item a item (`merge3`).
 - **Isolamento rigoroso entre contas:** cada conta Google lê e grava apenas em `data/users/<uid>/` no Firestore, e a troca de usuário no mesmo navegador isola o estado local em `hub-acct-<uid>`.
 
@@ -56,25 +56,31 @@ flowchart LR
     PROJ --> HAB["3. js/habitos.js\nRegras e registros de hábitos"]
     HAB --> DIARIO["4. js/diario.js\nDiário, humor e revisão anual"]
     DIARIO --> S2["5. js/sync.js\nAuth, Firestore Chunks,\nmerge3, acctSwap"]
-    S2 --> S3["6. js/financas.js\nContas, vencimentos, abas,\nfluxo de caixa e regras"]
-    S3 --> REC["7. js/financas-recorrencias.js\nGeração e gestão de recorrências"]
-    REC --> SIM["8. js/financas-simulacao.js\nSimulação e hipóteses"]
-    SIM --> FI["9–10. js/financas-import.js e financas-invest.js\nImportação e investimentos"]
-    FI --> MENU["11. js/menu.js\nNavegação e perfis"]
-    MENU --> PLAN["12. js/planejamento.js\nCarga, janelas e encaixes"]
-    PLAN --> CAP["13. js/captura.js\nCaptura rápida e compras"]
-    CAP --> UNDO["14. js/desfazer.js\nHistórico de alterações"]
-    UNDO --> S4["15. js/recursos.js\nAcessibilidade e PWA"]
-    S4 --> LIX["16. js/lixeira.js\nItens excluídos e restauração"]
-    LIX --> BUSCA["17. js/busca.js\nBusca e paleta de comandos"]
-    BUSCA --> DAT["18. js/datas.js\nCampos de data brasileiros"]
-    DAT --> CON["19. js/conexoes.js\nVínculos entre itens"]
-    CON --> VER["20. js/versoes.js\nCópias locais e restauração"]
-    VER --> REM["21. js/lembretes.js\nAlertas e resumo diário"]
-    REM --> LEIT["22. js/leituras.js\nColeção, estante e capas"]
-    LEIT --> ROT["23. js/rotina.js\nRotina guiada e resumo"]
-    ROT --> S5["24. js/inicio.js\nHero KPIs, Linha do Tempo,\nSpotify, Clima, Tour"]
-    S5 --> S6["25. js/main.js\nMapa V, render(), Eventos,\nAtalhos URL, fbInit(), SW"]
+    S2 --> S3["6. js/financas.js\nContas, vencimentos, abas,\norçamentos e regras"]
+    S3 --> FECHA["7. js/financas-fechamento.js\nFechamento mensal e histórico"]
+    FECHA --> ANALISE["8. js/financas-analises.js\nGráficos, categorias e comparação anual"]
+    ANALISE --> ANUAL["9. js/financas-anual.js\nRelatório, arquivo e restauração anual"]
+    ANUAL --> CONTAS["10. js/financas-contas.js\nContas, cartões e conferência"]
+    CONTAS --> FLUXO["11. js/financas-fluxo.js\nFluxo de caixa e cenários"]
+    FLUXO --> PART["12. js/financas-parcelas.js\nParcelas e estornos"]
+    PART --> REC["13. js/financas-recorrencias.js\nGeração e detecção de recorrências"]
+    REC --> SIM["14. js/financas-simulacao.js\nSimulação e hipóteses"]
+    SIM --> FI["15–16. js/financas-import.js e financas-invest.js\nImportação, regras e investimentos"]
+    FI --> MENU["17. js/menu.js\nNavegação e perfis"]
+    MENU --> PLAN["18. js/planejamento.js\nCarga, janelas e encaixes"]
+    PLAN --> CAP["19. js/captura.js\nCaptura rápida e compras"]
+    CAP --> UNDO["20. js/desfazer.js\nHistórico de alterações"]
+    UNDO --> S4["21. js/recursos.js\nAcessibilidade e PWA"]
+    S4 --> LIX["22. js/lixeira.js\nItens excluídos e restauração"]
+    LIX --> BUSCA["23. js/busca.js\nBusca e paleta de comandos"]
+    BUSCA --> DAT["24. js/datas.js\nCampos de data brasileiros"]
+    DAT --> CON["25. js/conexoes.js\nVínculos entre itens"]
+    CON --> VER["26. js/versoes.js\nCópias locais e restauração"]
+    VER --> REM["27. js/lembretes.js\nAlertas e resumo diário"]
+    REM --> LEIT["28. js/leituras.js\nColeção, estante e capas"]
+    LEIT --> ROT["29. js/rotina.js\nRotina guiada e resumo"]
+    ROT --> S5["30. js/inicio.js\nHero KPIs, Linha do Tempo,\nSpotify, Clima, Tour"]
+    S5 --> S6["31. js/main.js\nMapa V, render(), Eventos,\nAtalhos URL, fbInit(), SW"]
 ```
 
 | Arquivo | Linhas aprox. | Papel arquitetural e principais símbolos exportados no escopo global |
@@ -88,11 +94,17 @@ flowchart LR
 | [`js/habitos.js`](js/habitos.js) | — | Regras históricas, frequências, pausas, sequências e telas de hábitos. |
 | [`js/diario.js`](js/diario.js) | — | Diário, humor, revisão anual e arquivamento de entradas. |
 | [`js/sync.js`](file:///c:/Users/vitor/Documents/MeuHub/js/sync.js) | 142 | Configuração `FB_CONFIG`, lista sincronizável `SK` (inclui `keys`, `hc`, `rmo`), inicialização do Firebase (`fbInit`), tela de login (`gateShow`, `gateR`), isolamento entre contas sem empacotar `hub-snaps` (`acctSwap`), alerta mobile em `setSt()`, motor de mescla de 3 vias (`merge3`), fragmentação em blocos de 300k chars (`chunks`) e sincronização em tempo real (`pullRemote`, `push`, `syncSoon`). |
-| [`js/financas.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas.js) | 713 | Motor financeiro: `finInit`, cálculo de faturas (`invoice`), gráficos SVG com `PAL8` tokenizado, `financasMes(tab)` preguiçoso por aba, projeção de fluxo de caixa (`cashFlow`), reserva (`reservaPanel`), divisão (`splitPanel`), vencimentos (`dues`, `duesPanel`), navegação financeira (`FTABS`, `financas`) e relatório anual (`relAnual`). |
-| [`js/financas-recorrencias.js`](js/financas-recorrencias.js) | — | Geração, pausas, alterações e lembretes de recorrências financeiras. |
+| [`js/financas.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas.js) | 713 | Motor financeiro: `finInit`, gráficos SVG com `PAL8` tokenizado, `financasMes(tab)` preguiçoso por aba, reserva (`reservaPanel`), divisão (`splitPanel`), vencimentos (`dues`, `duesPanel`), navegação financeira (`FTABS`, `financas`). |
+| [`js/financas-fechamento.js`](js/financas-fechamento.js) | — | Revisão, fechamento mensal, destinações e reversões. |
+| [`js/financas-analises.js`](js/financas-analises.js) | — | Gráficos, calendário, análises por categoria e comparação com o ano anterior. |
+| [`js/financas-anual.js`](js/financas-anual.js) | — | Totais e relatório anual, exportação, arquivamento e restauração de lançamentos. |
+| [`js/financas-contas.js`](js/financas-contas.js) | — | Apresentação e edição de contas e cartões, faturas, pagamentos, conferência e ajuste de saldo. |
+| [`js/financas-fluxo.js`](js/financas-fluxo.js) | — | Fluxo de caixa, projeções de saldo e simulação de cenários apertados. |
+| [`js/financas-parcelas.js`](js/financas-parcelas.js) | — | Cálculo, prévia, gestão e consulta de parcelas e estornos. |
+| [`js/financas-recorrencias.js`](js/financas-recorrencias.js) | — | Geração, detecção, avisos de variação, pausas e lembretes de recorrências financeiras. |
 | [`js/financas-simulacao.js`](js/financas-simulacao.js) | — | Simulação de compras, parcelas, comparação de cenários e hipóteses locais. |
-| [`js/financas-import.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas-import.js) | 221 | Importação de extratos (`parseCSV`, `parseOFX`, `prepCSV`, `prepOFX`, `impPanel`, `impRows`) e categorização automática (`CATDIC`, `dictCat`, `dictSub`, `ruleCat`, `histCat`). |
-| [`js/financas-invest.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas-invest.js) | 550 | Módulo de investimentos: carteira, balanceamento em 2 níveis, proventos, valuation, metas e cotações automáticas (`invInit`, `invEnsureQuotes`, `invPanel`, simulador). |
+| [`js/financas-import.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas-import.js) | 221 | Importação de extratos (`parseCSV`, `parseOFX`, `prepCSV`, `prepOFX`, `impPanel`, `impRows`) e regras de categorização automática (`CATDIC`, `dictCat`, `dictSub`, `ruleCat`, `histCat`, `applyRules`). |
+| [`js/financas-invest.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas-invest.js) | 550 | Módulo de investimentos: aportes, resgates, rendimentos, carteira, balanceamento em 2 níveis, proventos, valuation, metas e cotações automáticas (`invInit`, `invEnsureQuotes`, `invPanel`, simulador). |
 | [`js/menu.js`](js/menu.js) | — | Navegação, ícones, menu personalizável, barra móvel e perfis de visualização. Compartilha os símbolos globais com os demais scripts. |
 | [`js/planejamento.js`](js/planejamento.js) | — | Carga diária, disponibilidade, encaixe de tarefas e distribuição semanal. Compartilha os símbolos globais com os demais scripts. |
 | [`js/captura.js`](js/captura.js) | — | Formulário de captura rápida, sugestões financeiras e integração com listas de compras. As ações de envio permanecem no controlador principal. |
@@ -229,7 +241,7 @@ O Meu Hub funciona como aplicativo instalável (Android, iOS, Windows, macOS e L
 
 1. **[`manifest.webmanifest`](file:///c:/Users/vitor/Documents/MeuHub/manifest.webmanifest):** define `display: "standalone"`, orientação, cores e 5 atalhos de contexto no ícone do app (`Hoje`, `Nova tarefa`, `Novo gasto`, `Agenda` e `Finanças`), que abrem `index.html?v=...` ou `index.html?qa=...` (tratados no final de [`js/main.js`](file:///c:/Users/vitor/Documents/MeuHub/js/main.js)).
 2. **[`sw.js`](file:///c:/Users/vitor/Documents/MeuHub/sw.js):**
-   - **Precache versionado (`CACHE = 'meuhub-v' + VER`):** armazena `index.html`, `css/style.css`, os 25 arquivos `js/*.js`, `fonts/outfit-*.woff2`, `manifest.webmanifest` e os ícones de `img/`.
+   - **Precache versionado (`CACHE = 'meuhub-v' + VER`):** armazena `index.html`, `css/style.css`, os 31 arquivos `js/*.js`, `fonts/outfit-*.woff2`, `manifest.webmanifest` e os ícones de `img/`.
    - **Bypass estrito de APIs dinâmicas:** requisições para `googleapis.com`, `gstatic.com`, `firebaseio.com`, `open-meteo.com` e `spotify.com` nunca são interceptadas pelo cache do Service Worker, evitando interferência na autenticação ou nos dados em tempo real.
    - **Cache-first para a casca + fallback de navegação:** permite abrir o app instantaneamente mesmo em modo avião.
 3. **Sincronização da barra de status (`theme-color`):** [`applyTheme()`](file:///c:/Users/vitor/Documents/MeuHub/js/core.js) atualiza dinamicamente `<meta name="theme-color">` com a cor `--bg` da paleta e do tema (claro/escuro) ativos.

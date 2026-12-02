@@ -41,7 +41,7 @@ Painel pessoal (tarefas, agenda, hábitos, notas, finanças, Spotify, clima…) 
 
 ## Stack
 
-- HTML + CSS + JS puro em **scripts clássicos** (`<script src>` em ordem, mesmo escopo global) em 25 arquivos. Sem build, sem npm, sem framework.
+- HTML + CSS + JS puro em **scripts clássicos** (`<script src>` em ordem, mesmo escopo global) em 31 arquivos. Sem build, sem npm, sem framework.
 - Firebase JS SDK **compat 10.12.2** (app, auth, firestore) via `www.gstatic.com`, carregado só no site.
 - Fonte Outfit local (`fonts/outfit-*.woff2`). APIs externas: Open-Meteo, Spotify embed, Brapi, AwesomeAPI, OpenLibrary, iTunes, Wikipédia.
 - Hospedagem: GitHub Pages, branch `main`, raiz → https://vitoriapac.github.io/MeuHub/
@@ -69,11 +69,17 @@ js/projetos.js     → projetos, vínculos, custos e datas
 js/habitos.js      → regras, registros e telas de hábitos
 js/diario.js       → diário, humor, revisão anual e arquivamento
 js/sync.js         → sincronização, Firebase, tela de login, troca de conta
-js/financas.js     → Finanças (abas, contas, vencimentos, cartões, lançamentos, fluxo de caixa, reserva, divisão de despesas)
-js/financas-recorrencias.js → geração e gestão de recorrências
+js/financas.js     → Finanças (abas, contas, vencimentos, cartões, lançamentos, reserva, divisão de despesas)
+js/financas-fechamento.js → revisão e fechamento mensal, destinações e reversões
+js/financas-analises.js → gráficos, calendário, análises por categoria e comparação anual
+js/financas-anual.js → relatório financeiro anual, exportação, arquivamento e restauração
+js/financas-contas.js → contas, cartões, faturas e conferência de saldo
+js/financas-fluxo.js → fluxo de caixa e simulação de cenários
+js/financas-parcelas.js → cálculo e gestão de parcelas e estornos
+js/financas-recorrencias.js → geração, detecção e gestão de recorrências
 js/financas-simulacao.js → simulação de compras e hipóteses locais
-js/financas-import.js → importação de extratos (CSV, OFX) e categorização automática
-js/financas-invest.js → módulo de investimentos (carteira, cotações, balanceamento, proventos, valuation)
+js/financas-import.js → importação de extratos (CSV, OFX) e regras de categorização automática
+js/financas-invest.js → módulo de investimentos (aportes, resgates, rendimentos, carteira, cotações, balanceamento, proventos, valuation)
 js/menu.js         → navegação, menu e perfis de visualização
 js/planejamento.js → carga, disponibilidade e distribuição de tarefas
 js/captura.js      → captura rápida e integração com compras
