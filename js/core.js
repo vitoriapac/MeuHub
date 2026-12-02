@@ -355,36 +355,6 @@ function weeklyPlanPreview(plan){
  const missed=plan.missed.length?`<h3>Sem encaixe</h3>${plan.missed.map(({t,reason})=>`<div class="item"><div class="t">${esc(t.t||'Tarefa sem título')}<small>${reason} · ${fdur(taskMinutes(t))}${dueLabel(t)}</small></div></div>`).join('')}`:'';
  return `<h3 tabindex="-1">Prévia dos sete dias</h3>${dayRows}${missed}`;
 }
-function projectsOverview(){const names=[...new Set([...S.tasks.map(t=>t.pj),...(S.fin.tx||[]).map(t=>t.pj)].filter(Boolean))].sort();if(!names.length)return '';return `<details class="panel"><summary>Visão dos projetos</summary><p class="empty">Agrupamento pelos nomes já usados em tarefas e lançamentos. Notas e metas aparecem quando ligadas às tarefas; valores consideram cada lançamento uma vez.</p>${names.map(name=>{const tasks=S.tasks.filter(t=>t.pj===name),ids=new Set(),tx=(S.fin.tx||[]).filter(t=>t.pj===name&&isExpense(t)&&t.id&&!ids.has(t.id)&&ids.add(t.id)),refs=[...new Set(tasks.flatMap(t=>lkOf('tk:'+t.id)).filter(x=>x.startsWith('nt:')))],notes=refs.map(x=>lkItem(x)).filter(Boolean),goals=S.metas.filter(g=>tasks.some(t=>t.mt===g.id));return `<details><summary>${esc(name)} · ${tasks.filter(t=>taskReady(t)).length} tarefas pendentes · despesas ${BRL(tx.reduce((v,t)=>v+(+t.v||0),0))}</summary><p class="empty">Tarefas: ${tasks.length} · notas ligadas: ${notes.length} · metas ligadas: ${goals.length}. Despesas incluem valores futuros cadastrados.</p><div class="bar">${tasks.map(t=>`<button class="pill" data-a="lkgo" data-id="tk:${esc(t.id)}">${esc(t.t)}</button>`).join('')}${notes.map(r=>`<button class="pill" data-a="lkgo" data-id="nt:${esc(r.it.id)}">${esc(r.it.t||'Nota sem título')}</button>`).join('')}${goals.length?'<button class="pill" data-v="metas">Ver metas ligadas</button>':''}${tx.length?'<button class="pill" data-a="sgo" data-view="financas" data-tab="lanc">Ver lançamentos</button>':''}</div></details>`}).join('')}</details>`}
-function projectDate(v){return v===undefined||v===''||(typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v)&&ds(new Date(v+'T12:00'))===v)}
-function projectNextTask(p,tasks=S.tasks){
- return p.nextTask&&(p.refs||[]).some(r=>r.id==='tk:'+p.nextTask)?tasks.find(t=>t.id===p.nextTask&&taskReady(t)):undefined;
-}
-function projectCompletionText(p){
- return p.completedOn&&projectDate(p.completedOn)?'Concluído em '+dtBR(p.completedOn):'Data de conclusão não informada';
-}
-function projectOptions(p){const have=new Set((p.refs||[]).map(x=>x.id)),groups=[['Tarefas','tk',S.tasks],['Metas','mt',S.metas],['Notas e listas','nt',S.notes],['Despesas','tx',(S.fin.tx||[]).filter(t=>t.k==='out')]];return groups.map(([label,ty,items])=>{const opts=items.filter(x=>x.id&&!have.has(ty+':'+x.id)).map(x=>`<option value="${esc(ty+':'+x.id)}">${esc(ty==='tx'?x.t+' · '+BRL(x.v):x.t||'Sem título')}</option>`).join('');return opts?`<optgroup label="${label}">${opts}</optgroup>`:''}).join('')}
-function projectStats(p){
- const refs=[...new Set((p.refs||[]).map(x=>x.id))],rows=refs.map(ref=>({ref,item:lkItem(ref)})),seen=new Set(),tIds=new Set(),pTasks=[];
- let cost=rows.reduce((sum,r)=>{if(!r.item||r.item.ty!=='tx'||r.item.it.k!=='out'||seen.has(r.item.id))return sum;seen.add(r.item.id);return sum+(+r.item.it.v||0)},0);
- (S.fin.tx||[]).forEach(t=>{if(isExpense(t)&&p.t&&t.pj===p.t&&(!t.id||!seen.has(t.id))){if(t.id)seen.add(t.id);cost+=+t.v||0}});
- cost=Math.round(cost*100)/100;
- rows.forEach(r=>{if(r.item&&r.item.ty==='tk'&&!tIds.has(r.item.id)){tIds.add(r.item.id);pTasks.push(r.item.it)}});
- S.tasks.forEach(t=>{if(p.t&&t.pj===p.t&&(!t.id||!tIds.has(t.id))){if(t.id)tIds.add(t.id);pTasks.push(t)}});
- return{refs,rows,cost,pTasks,tDone:pTasks.filter(t=>t.done).length,bud:+p.budget||0};
-}
-function projectCard(p){
- const{rows,cost,pTasks,tDone,bud}=projectStats(p),bp=bud>0?Math.round(cost/bud*100):0,options=projectOptions(p);
- const taskBar=pTasks.length?`<div style="margin:var(--space-1) 0"><small>Tarefas: ${tDone}/${pTasks.length} concluídas</small><div class="fb" style="margin-top:var(--space-1)"><i style="width:${Math.round(tDone/pTasks.length*100)}%"></i></div></div>`:'';
- const budBar=bud>0?`<div style="margin:var(--space-1) 0"><small>Orçamento: ${BRL(cost)} de ${BRL(bud)} (${bp}%)${cost>bud?' · acima do orçamento':''}</small><div class="fb ${cost>bud?'o':bp>85?'w':''}" style="margin-top:var(--space-1)"><i style="width:${Math.min(100,bp)}%"></i></div></div>`:'';
- const done=p.status==='done',next=projectNextTask(p);
- const statusDate=done?projectCompletionText(p):p.reviewDate&&projectDate(p.reviewDate)?'Revisão em '+dtBR(p.reviewDate):'';
- const dates=`<label class="lb" ${done?'':'hidden'}>Data de conclusão<input class="in" type="date" name="completedOn" value="${p.completedOn&&done&&projectDate(p.completedOn)?esc(p.completedOn):''}" ${done?'':'disabled'}></label>
- <label class="lb" ${done?'hidden':''}>Data de revisão (opcional)<input class="in" type="date" name="reviewDate" value="${p.reviewDate&&projectDate(p.reviewDate)?esc(p.reviewDate):''}" ${done?'disabled':''}></label>`;
- return `<article class="panel" data-project="${esc(p.id)}" data-lid="prj:${esc(p.id)}"><div class="top"><h2>${esc(p.t)}</h2><span class="chip">${p.status==='done'?'Concluído':'Em andamento'}</span></div><p class="empty">${p.start?'Início '+fmt(p.start)+' '+p.start.slice(0,4):'Sem data de início'} · ${p.end?'Prazo '+fmt(p.end)+' '+p.end.slice(0,4):'Sem prazo'} · Despesas vinculadas: ${BRL(cost)} (inclui futuras)${statusDate?' · '+statusDate:''}</p>
- ${taskBar}${budBar}${!done&&p.nextTask&&!next?'<p class="empty">O próximo passo escolhido não está disponível. Escolha outra tarefa vinculada.</p>':''}${rows.map(r=>`<div class="item"><div class="t">${r.item?esc(r.item.lb):'Item indisponível'}<small>${r.item?esc(TRC[r.item.ty].n):'O registro pode ter sido removido.'}${r.item?.ty==='tk'&&taskBlocked(r.item.it)?' · '+TASK_DEPENDENCY_LABELS[taskDependencyStatus(r.item.it)]:''}</small></div><span class="project-actions">${r.item&&r.item.ty==='tk'&&taskReady(r.item.it)?`<button class="pill" data-a="project-next" data-id="${esc(p.id)}" data-ref="${esc(r.item.id)}" aria-pressed="${p.nextTask===r.item.id}">${p.nextTask===r.item.id?'Próximo passo escolhido':'Escolher próximo passo'}</button>`:''}${r.item?`<button class="pill" data-a="project-open" data-id="${esc(r.ref)}">Abrir</button>`:''}<button class="x" data-a="project-unlink" data-id="${esc(p.id)}" data-ref="${esc(r.ref)}" aria-label="Remover vínculo">×</button></span></div>`).join('')||'<p class="empty">Nenhum item vinculado ainda.</p>'}${contextNotes('prj:'+p.id,pTasks,rows.filter(r=>r.item?.ty==='nt').map(r=>r.ref))}<details id="project-link-${encodeURIComponent(p.id)}"><summary>Vincular item existente</summary>${options?`<form class="bar" data-project-link="${esc(p.id)}"><select class="in grow" name="ref" aria-label="Item para vincular" required><option value="">Escolha um item</option>${options}</select><button class="pill">Vincular</button></form>`:'<p class="empty">Não há itens disponíveis para vincular.</p>'}</details><details id="project-edit-${encodeURIComponent(p.id)}"><summary>Editar projeto</summary><form class="bar" data-project-edit="${esc(p.id)}"><label class="lb grow">Nome<input class="in" name="t" value="${esc(p.t)}" required maxlength="120"></label><label class="lb">Situação<select class="in" name="status"><option value="active" ${p.status==='active'?'selected':''}>Em andamento</option><option value="done" ${p.status==='done'?'selected':''}>Concluído</option></select></label>${dates}<label class="lb">Início<input class="in" type="date" name="start" value="${esc(p.start||'')}"></label><label class="lb">Prazo<input class="in" type="date" name="end" value="${esc(p.end||'')}"></label><label class="lb">Orçamento (R$, opcional)<input class="in" name="budget" inputmode="decimal" value="${p.budget!=null?esc(String(p.budget).replace('.',',')):''}" placeholder="Opcional"></label><button class="pill">Salvar</button></form></details><div class="bar"><button class="pill" data-a="project-archive" data-id="${esc(p.id)}">Arquivar projeto</button><button class="pill" data-a="project-delete" data-id="${esc(p.id)}">Excluir projeto</button></div></article>`;
-}
-function projetos(){const list=(S.projects||[]).filter(p=>!p.archived);return `<div class="top"><div><span class="crumb">MEU HUB / PROJETOS</span><h1>Projetos<span class="sub-ed">Frentes em andamento</span></h1></div><button class="pill" data-v="arquivados">Arquivados</button></div><p class="empty">Reúna referências sem copiar tarefas, metas, notas ou despesas. Arquivar ou excluir um projeto não altera os itens vinculados.</p><div class="cards">${list.map(projectCard).join('')||'<div class="panel"><p class="empty">Nenhum projeto ainda. Crie um abaixo.</p></div>'}</div><form class="panel" id="project-create"><h2>Novo projeto</h2><div class="bar"><label class="lb grow">Nome<input class="in" name="t" maxlength="120" required></label><label class="lb">Início (opcional)<input class="in" type="date" name="start"></label><label class="lb">Prazo (opcional)<input class="in" type="date" name="end"></label><label class="lb">Orçamento (R$, opcional)<input class="in" name="budget" inputmode="decimal" placeholder="Opcional"></label><button class="pill dark">Criar projeto</button></div></form>`}
 function taskList(){
  return readTaskDependencies(()=>S.tasks.filter(t=>!taskPaused(t)&&(S.filter==='all'||S.filter==='waiting'&&taskWaiting(t)||S.filter==='blocked'&&taskBlocked(t)||S.filter==='open'&&taskReady(t)||S.filter==='done'&&t.done)&&(!S.pf||t.pj===S.pf)).sort((a,b)=>grp(a)-grp(b)));
 }
@@ -516,7 +486,7 @@ function backupDrillStatus(){
 }
 function backup(){
  if(typeof setTimeout==='function')setTimeout(refreshStorageEstimate,0);
- return `<div class="top"><h1>Backup</h1></div><div class="backup-steps">
+ return `<div class="top"><h1>Backup</h1></div>${safetySummary()}<div class="backup-steps">
  <section class="panel" data-backup-step aria-labelledby="backup-copy"><h2 id="backup-copy">Fazer cópia</h2>
  <p>Guarde um arquivo completo para recuperar seus dados neste ou em outro aparelho.</p>
  <div class="bar"><button class="pill dark" data-a="bkexp">Baixar backup</button><button class="pill" data-a="bkshr">Compartilhar cópia</button></div>${selectivePanel()}${backupStatus('copy')}</section>
@@ -530,7 +500,7 @@ function backup(){
  <div><h3>Recuperar cópia local</h3><p>Usa a última cópia automática deste navegador para substituir os dados atuais.</p><button class="pill" data-a="idbrestore">Buscar cópia neste navegador</button></div>
  </div><div id="backup-confirm">${backupConfirmation()}</div>${backupStatus('recovery')}${snapPanel()}</section></div>
  <details class="panel"><summary>Ensaio de recuperação</summary><p>Conferir a estrutura do arquivo não testa a recuperação completa. Para ensaiar, use dados fictícios e uma conta de teste separada:</p><ol><li>Faça uma cópia completa e confira o arquivo.</li><li>Restaure a cópia em uma conta de teste separada, nunca sobre seus dados de uso.</li><li>Confira tarefas, vínculos e saldos restaurados. Teste também a sincronização entre aparelhos.</li></ol><p>${esc(backupDrillStatus())} O registro é manual, fica apenas neste navegador e não comprova o resultado.</p><button class="pill" data-a="backup-drill">Registrar ensaio feito hoje</button></details>
- ${safetySummary()}${syncPanel()}${auditPanel()}<details class="panel" id="backup-technical"><summary>Detalhes técnicos e armazenamento</summary>${storageSummary()}</details>${pwaPanel()}`;
+ ${syncPanel()}${auditPanel()}<details class="panel" id="backup-technical"><summary>Detalhes técnicos e armazenamento</summary>${storageSummary()}</details>${pwaPanel()}`;
 }
 function siteSave(name,data,type){const b=new Blob([data],{type:type||'application/json'}),u=URL.createObjectURL(b),a=document.createElement('a');a.href=u;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
 const stamp=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return T+'-'+p(d.getHours())+p(d.getMinutes())};
@@ -583,14 +553,14 @@ function prodPanel(){
  return `<div class="panel hero" data-card="prod"><h2>Produtividade da semana</h2><div class="chart" role="img" aria-label="Tarefas concluídas por dia: ${cs.join(', ')}">${days.map((d,i)=>`<div class="col${ds(d)===T?' tdc':''}"><small>${cs[i]||'\u00a0'}</small><div class="bar-w"><i class="${cs[i]>=S.goal?'c-g':'c-p'}${ds(d)===T?' td':''}" style="height:${cs[i]/mx*100}%"></i></div><small>${DIA[d.getDay()]}</small></div>`).join('')}</div>
  <div class="goal"><div><strong>Meta de hoje: ${hj}/${S.goal}</strong> tarefas<div class="prog"><i style="width:${pc}%"></i></div></div><div class="gctl"><button class="x" data-a="goal" data-id="-1" aria-label="Diminuir meta">−</button><button class="x" data-a="goal" data-id="1" aria-label="Aumentar meta">+</button></div><div class="stk"><strong>${st}</strong><small>${st===1?'dia seguido':'dias seguidos'}</small></div></div><p class="empty" style="margin:var(--space-2) 0 0">${tot} ${tot===1?'tarefa concluída':'tarefas concluídas'} nesta semana. Foco: ${S.fm[T]||0} min hoje, ${days.reduce((a,d)=>a+(S.fm[ds(d)]||0),0)} min na semana.</p><p class="lgd"><span><i class="lg g"></i>bateu a meta</span><span><i class="lg p"></i>abaixo da meta</span><span><i class="lg t"></i>hoje</span></p></div>`;
 }
-let UN=null,UT=0,DR=null,QT='tk',QI=null,QSHOP=null,QSHOPSESSION=null,QD={};
+let UN=null,UT=0,DR=null,QT='tk',QI=null,QSHOP=null,QSHOPSESSION=null,QD={},QM={};
 function snap(a){UN=JSON.stringify({events:S.events,notes:S.notes,tasks:S.tasks,links:S.links,fin:S.fin});toast({delev:'Evento excluído',delnote:'Nota excluída',deltk:'Tarefa excluída',dellk:'Link excluído',clear:'Tarefas concluídas removidas',deltx:'Lançamento excluído',deltxg:'Parcelas excluídas'}[a]+' · fica 30 dias na lixeira',1)}
 function go(v){S.view=v;Q='';ED=null;$('#q').value='';render()}
 function newNote(){makeNote();go('notas');focusNoteEditor()}
 function focusForm(v,f){go(v);focusFormInput(f)}
 function focusFormInput(selector){const form=document.querySelector(selector);if(!form)return;let parent=form.parentElement;while(parent){if(parent.tagName==='DETAILS')parent.open=true;parent=parent.parentElement}form.querySelector('input')?.focus()}
 const qaOpen=()=>!$('#qa').classList.contains('hide');
-function qaClose(){QI=null;QSHOP=null;QSHOPSESSION=null;QD={};const el=$('#qa');el.classList.add('hide');el.innerHTML=''}
+function qaClose(){QI=null;QSHOP=null;QSHOPSESSION=null;QD={};QM={};const el=$('#qa');el.classList.add('hide');el.innerHTML=''}
 document.addEventListener('keydown',e=>{
  if(e.key==='Escape'){if(LKP){LKP=null;lkDraw();return}if(qaOpen())qaClose();else if(Q||ED){Q='';ED=null;$('#q').value='';render()}return}
  if(S.keys===false||e.metaKey||e.ctrlKey||e.altKey||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)||e.target.isContentEditable)return;
@@ -833,7 +803,7 @@ function backupCheckStatus(){
  const b=SY.backupCheck;
  return b?`${new Date(b.at).toLocaleString('pt-BR')} · ${b.result}`:'Nenhum arquivo conferido neste navegador.';
 }
-function safetySummary(){return `<div class="panel" data-safety-summary><h2>Seus dados</h2><p class="empty">${safetyText()}</p><p>Última conferência de arquivo <span data-backup-check>${esc(backupCheckStatus())}</span></p><a href="#synp">Detalhes da sincronização</a></div>`}
+function safetySummary(){return `<div class="panel" data-safety-summary><h2>Seus dados</h2><p class="empty">${safetyText()}</p><p>Última conferência de arquivo <span data-backup-check>${esc(backupCheckStatus())}</span></p><div class="bar"><a class="pill" href="#backup-copy">Fazer cópia</a><a class="pill" href="#synp">Detalhes da sincronização</a></div></div>`}
 const DASH_CARDS={
  linha:()=>lineCard(),
  spotify:()=>spCard(),
@@ -929,251 +899,6 @@ function pdone(){const k=S.fk;if(!k)return;const t=S.tasks.find(x=>x.id===k.id);
  else{S.fk=null;chime(0);notify('Pausa terminou','Pronto para outro ciclo?')}
  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){save();pomoDraw()}else render()}
 setInterval(()=>{const k=S.fk;if(!k||!k.run)return;if(pauseUnavailableFocus()){pomoDraw();return}const l=k.end-Date.now(),tm=$('#pomo .tm');if(tm)tm.textContent=mmss(l);if(l<=0)pdone()},1000);
-// Alterações imutáveis usam datas locais. A ordem lógica e o ID desempatam sem depender do relógio.
-const habitDate=day=>typeof day==='string'&&day!==''&&projectDate(day);
-const habitDateOf=day=>new Date(day+'T12:00');
-const habitChanges=h=>Array.isArray(h.habitChanges)?h.habitChanges:[];
-const habitOrder=(a,b)=>a.order-b.order||(a.id<b.id?-1:a.id>b.id?1:0);
-const habitTarget=n=>Number.isInteger(n)&&n>=1&&n<=7;
-function habitRuleValid(rule){
- const {mode,target,days}=rule;
- if(mode==='daily')return target===undefined&&days===undefined;
- if(mode==='weekly')return habitTarget(target)&&days===undefined;
- return mode==='specific'&&target===undefined&&Array.isArray(days)&&days.length>0&&days.length<=7&&
-  new Set(days).size===days.length&&days.every(d=>Number.isInteger(d)&&d>=0&&d<=6);
-}
-function habitChangesValid(changes){
- if(!Array.isArray(changes))return false;
- const byId=new Map();
- for(const change of changes){
-  if(!change||Array.isArray(change)||typeof change.id!=='string'||!change.id||byId.has(change.id)||
-    !Number.isSafeInteger(change.order)||change.order<1||!(change.base===0||habitTarget(change.base)||change.base==='inactive'))return false;
-  byId.set(change.id,change);
-  if(change.kind==='rule'&&habitDate(change.from)&&habitRuleValid(change))continue;
-  if(change.kind==='pause'&&habitDate(change.start)&&habitDate(change.end)&&change.start<=change.end)continue;
-  if(change.kind==='resume'&&habitDate(change.from)&&typeof change.pauseId==='string')continue;
-  return false;
- }
- return changes.every(c=>c.kind!=='resume'||(byId.get(c.pauseId)?.kind==='pause'&&c.from<=byId.get(c.pauseId).end));
-}
-function habitBaseline(h,events){
- const first=events.reduce((best,c)=>!best||habitOrder(c,best)<0?c:best,null);
- return first?.base??(habitTarget(h.perWeek)?h.perWeek:0);
-}
-function habitCalendar(h){
- const events=habitChanges(h),legacy=habitBaseline(h,events);
- const base=legacy==='inactive'?{mode:'inactive'}:legacy?{mode:'weekly',target:legacy}:{mode:'daily'};
- const rules=events.filter(c=>c.kind==='rule').sort((a,b)=>a.from===b.from?habitOrder(b,a):a.from>b.from?-1:1);
- const stops=new Map();
- for(const c of events){
-  if(c.kind==='resume'&&(!stops.has(c.pauseId)||c.from<stops.get(c.pauseId)))stops.set(c.pauseId,c.from);
- }
- const pauses=events.filter(c=>c.kind==='pause').map(c=>{
-  const stop=stops.get(c.id);
-  const through=!stop||stop>c.end?c.end:stop<=c.start?'':ds(add(habitDateOf(stop),-1));
-  return {...c,through};
- }).sort((a,b)=>a.start===b.start?habitOrder(a,b):a.start<b.start?-1:1);
- const pausedRanges=[];
- for(const {start,through} of pauses){
-  if(!through)continue;
-  const previous=pausedRanges.at(-1);
-  if(!previous||start>previous.through&&start!==ds(add(habitDateOf(previous.through),1)))pausedRanges.push({start,through});
-  else if(through>previous.through)previous.through=through;
- }
- const pauseAt=day=>pausedRanges.find(p=>p.start<=day&&day<=p.through);
- const rule=day=>rules.find(c=>c.from<=day)||base;
- const status=day=>{
-  const r=rule(day);
-  if(r.mode==='inactive')return 'inactive';
-  if(pauseAt(day))return 'paused';
-  if(r.mode==='specific')return r.days.includes(habitDateOf(day).getDay())?'daily':'off';
-  return r.mode;
- };
- return {base,rules,pauses,pauseAt,rule,status};
-}
-function habitAppend(h,change,newHabit=false){
- const events=habitChanges(h),order=events.reduce((max,c)=>Math.max(max,c.order),0)+1;
- if(!Number.isSafeInteger(order))return null;
- const entry={id:uid()+uid(),order,base:newHabit?'inactive':habitBaseline(h,events),...change};
- h.habitChanges=[...events,entry];
- return entry;
-}
-function habitSetRule(h,rule,from=T,newHabit=false){
- if(!habitDate(from)||!habitRuleValid(rule))return null;
- const r=habitCalendar(h).rule(from),{mode,target,days}=rule;
- const weekdays=days&&[...days].sort((a,b)=>a-b);
- if(!newHabit&&r.mode===mode&&r.target===target&&(!weekdays||weekdays.every(d=>r.days.includes(d))&&r.days.length===weekdays.length))return r;
- return habitAppend(h,{kind:'rule',from,mode,...(target?{target}:{}),...(weekdays?{days:weekdays}:{})},newHabit);
-}
-function habitPlanPause(h,start,end,asOf=T){
- if(!habitDate(start)||!habitDate(end)||start<asOf||end<start)return null;
- if(habitCalendar(h).pauses.some(p=>p.through&&p.start<=end&&p.through>=start))return null;
- return habitAppend(h,{kind:'pause',start,end});
-}
-function habitStopPause(h,pauseId,from=T){
- const p=habitCalendar(h).pauses.find(x=>x.id===pauseId);
- if(!habitDate(from)||!p?.through||from>p.through)return null;
- return habitAppend(h,{kind:'resume',pauseId,from});
-}
-const habitMarked=(h,day)=>!!h.log?.[day];
-function habitWeekStart(day){
- const date=habitDateOf(day);
- return add(date,-((date.getDay()+6)%7));
-}
-function habitWeekProgress(h,day,calendar=habitCalendar(h),through=day){
- const monday=habitWeekStart(day);
- let quota=0,done=0,hasWeekly=false;
- for(let i=0;i<7;i++){
-  const key=ds(add(monday,i)),rule=calendar.rule(key);
-  if(rule.mode!=='weekly')continue;
-  hasWeekly=true;
-  if(calendar.status(key)==='paused')continue;
-  quota+=rule.target;
-  if(key<=through&&habitMarked(h,key))done++;
- }
- return {required:Math.ceil(quota/7),done,hasWeekly};
-}
-function habitDayStreak(h,day,calendar=habitCalendar(h),localDay=T){
- let n=0;
- let date=habitDateOf(day);
- while(true){
-  const key=ds(date),status=calendar.status(key);
-  if(status==='weekly'||status==='inactive')break;
-  if(status==='paused'){
-   date=add(habitDateOf(calendar.pauseAt(key).start),-1);
-   continue;
-  }
-  if(status==='daily'){
-   if(habitMarked(h,key))n++;
-   else if(key!==localDay)break;
-  }
-  date=add(date,-1);
- }
- return n;
-}
-function habitWeekStreak(h,day,calendar=habitCalendar(h),current=habitWeekProgress(h,day,calendar),localDay=T){
- const monday=habitWeekStart(day),sunday=ds(add(monday,6));
- const closed=sunday<=day&&sunday<localDay;
- if(current.required&&current.done<current.required&&closed)return 0;
- let n=current.required&&current.done>=current.required?1:0;
- let date=add(monday,-7);
- while(true){
-  const start=ds(date),week=habitWeekProgress(h,start,calendar,day);
-  if(!week.hasWeekly||week.done<week.required)break;
-  if(week.required){
-   n++;
-  }else{
-   // Salte somente as semanas inteiras cobertas pela pausa e pela mesma regra semanal.
-   const end=ds(add(date,6)),p=calendar.pauseAt(end),rule=calendar.rule(end);
-   if(p&&rule.mode==='weekly'){
-    const boundary=rule.from&&rule.from>p.start?rule.from:p.start;
-    if(boundary<start){date=habitWeekStart(boundary);continue}
-   }
-  }
-  date=add(date,-7);
- }
- return n;
-}
-const habitDue=(day=T)=>S.habits.filter(h=>habitCalendar(h).status(day)==='daily');
-const habitPending=()=>habitDue().filter(h=>!habitMarked(h,T));
-function habitSummary(){
- let daily=0,done=0,weekly=0,met=0,specific=false,paused=false;
- for(const h of S.habits){
-  const calendar=habitCalendar(h),status=calendar.status(T);
-  if(calendar.rule(T).mode==='specific')specific=true;
-  if(status==='paused')paused=true;
-  if(status==='daily'){
-   daily++;
-   if(habitMarked(h,T))done++;
-  }
-  const w=habitWeekProgress(h,T,calendar);
-  if(w.required){weekly++;if(w.done>=w.required)met++}
- }
- const label=specific?'Hábitos previstos':'Hábitos diários';
- const empty=daily?'':specific||paused?'Nenhum hábito previsto para hoje':'Nenhum hábito diário';
- const week=weekly?`${met} de ${weekly} ${weekly===1?'meta semanal cumprida':'metas semanais cumpridas'}`:'';
- return {daily,done,weekly,met,label,text:[empty,week].filter(Boolean).join(' · ')};
-}
-function habitInfo(h,calendar=habitCalendar(h),day=T){
- const mode=calendar.rule(day).mode,paused=calendar.status(day)==='paused';
- if(mode==='inactive')return 'Hábito ainda não cadastrado nesta data';
- if(mode!=='weekly'){
-  const n=habitDayStreak(h,day,calendar);
-  return `${paused?'Em pausa · ':''}${n} ${n===1?'dia seguido':'dias seguidos'}`;
- }
- const w=habitWeekProgress(h,day,calendar),n=habitWeekStreak(h,day,calendar,w);
- const progress=w.required?`${w.done} de ${w.required} nesta semana`:'Semana em pausa';
- return `${paused&&w.required?'Em pausa · ':''}${progress} · ${n} ${n===1?'semana seguida':'semanas seguidas'}`;
-}
-const habitWeekdays=[1,2,3,4,5,6,0];
-const habitFrequencyText=r=>r.mode==='specific'?habitWeekdays.filter(d=>r.days.includes(d)).map(d=>DIA[d]).join(', '):r.mode==='weekly'?`${r.target} ${r.target===1?'vez':'vezes'} por semana`:'Diário';
-const habitFullDate=day=>habitDateOf(day).toLocaleDateString('pt-BR');
-function habitFrequencyFields(rule={mode:'daily'}){
- const selected=rule.mode==='weekly'?String(rule.target):rule.mode;
- const options=[['daily','Diário'],['specific','Dias da semana'],...[1,2,3,4,5,6,7].map(target=>[String(target),habitFrequencyText({mode:'weekly',target})])];
- return `<label class="lb capture-label">Frequência<select class="in" name="frequency" data-habit-frequency>${options.map(([value,label])=>`<option value="${value}" ${value===selected?'selected':''}>${label}</option>`).join('')}</select></label>
- <fieldset class="habit-weekdays" data-habit-weekdays ${selected==='specific'?'':'hidden disabled'}><legend>Dias previstos</legend>${habitWeekdays.map(d=>`<label><input type="checkbox" class="chk" name="weekday" value="${d}" ${rule.days?.includes(d)?'checked':''}>${DIAF[d]}</label>`).join('')}</fieldset>`;
-}
-function habitUpdateWeekdays(f){
- const days=f.querySelector('[data-habit-weekdays]');
- if(days)days.hidden=days.disabled=f.elements.frequency.value!=='specific';
-}
-document.addEventListener('change',e=>{
- if(e.target.matches?.('[data-habit-frequency]'))habitUpdateWeekdays(e.target.form);
-});
-function habitCheckbox(h,day,eligible=true,label=h.n){
- return `<input type="checkbox" class="chk" data-a="htog" data-id="${esc(h.id)}" data-d="${day}" ${habitMarked(h,day)?'checked':''} ${eligible?'':'disabled'} aria-label="${esc(label)}">`;
-}
-function habitScheduleDetails(h,calendar){
- const rule=calendar.rule(T),id=esc(h.id),name=esc(h.n),hasPast=calendar.pauses.some(p=>!p.through||p.through<T),firstRule=calendar.rules.at(-1);
- const dates=(start,end)=>habitFullDate(start)+(start===end?'':' a '+habitFullDate(end));
- const upcoming=calendar.pauses.filter(p=>p.through>=T).map(p=>{
-  const future=p.start>T,action=future?'Cancelar pausa':'Retomar hoje',period=dates(p.start,p.through);
-  return `<div class="item"><div class="t">${future?'Pausa prevista':'Em pausa'}<small>${period}</small></div><button type="button" class="pill" data-a="habit-resume" data-id="${id}" data-d="${esc(p.id)}" aria-label="${action} de ${name}, ${period}">${action}</button></div>`;
- }).join('');
- const earlier=hasPast?calendar.pauses.filter(p=>!p.through||p.through<T).map(p=>{
-  const label=p.through?`Pausa de ${dates(p.start,p.through)}`:`Pausa de ${dates(p.start,p.end)} cancelada`;
-  return `<li>${label}</li>`;
- }).join(''):'';
- const frequency=firstRule?calendar.rules.map(r=>`<li>${habitFullDate(r.from)} · ${habitFrequencyText(r)}${calendar.rule(r.from).id!==r.id?' · substituída no mesmo dia':''}</li>`).join('')+(calendar.base.mode==='inactive'?'':`<li>Antes de ${habitFullDate(firstRule.from)} · ${habitFrequencyText(calendar.base)}</li>`):'';
- return `<details class="habit-settings" id="habit-details-${id}"><summary aria-label="Frequência e pausas de ${name}">Frequência e pausas</summary>
- <form class="bar habit-form" id="habit-rule-${id}" data-habit-rule="${id}">${habitFrequencyFields(rule)}<button class="pill">Salvar frequência</button></form>
- <p class="empty habit-help">A frequência salva vale a partir de hoje.${rule.mode==='weekly'?' A meta de segunda a domingo é proporcional aos dias disponíveis.':''}</p>
- ${upcoming}<form class="bar habit-form" id="habit-pause-${id}" data-habit-pause="${id}">
- <label class="lb capture-label">Primeiro dia da pausa<input class="in" type="date" name="start" min="${T}" value="${T}" required></label>
- <label class="lb capture-label">Último dia da pausa<input class="in" type="date" name="end" min="${T}" required></label>
- <button class="pill">Programar pausa</button></form>
- ${earlier||frequency?`<details id="habit-history-${id}"><summary>Histórico de frequência e pausas</summary>${frequency?`<h4>Frequência</h4><ul>${frequency}</ul>`:''}${earlier?`<h4>Pausas</h4><ul>${earlier}</ul>`:''}</details>`:''}
- <button type="button" class="pill habit-delete" data-a="delhb" data-id="${id}" aria-label="Excluir hábito ${name}">Excluir hábito</button></details>`;
-}
-function habitos(){
- const offset=pgN('habitWeek',0),days=Array.from({length:7},(_,i)=>add(today,i-6-offset*7));
- const end=ds(days[6]),range=`${habitFullDate(ds(days[0]))} a ${habitFullDate(end)}`;
- const records=S.habits.map(h=>{
-  const calendar=habitCalendar(h),rule=calendar.rule(end),frequency=rule.mode==='inactive'?'':habitFrequencyText(rule)+' · ';
-  const cells=days.map(d=>{
-   const day=ds(d),status=calendar.status(day),eligible=status==='daily'||status==='weekly';
-   const state={paused:'Em pausa',off:'Dia sem hábito previsto',inactive:'Hábito ainda inexistente'}[status];
-   const label=`${h.n} em ${habitFullDate(day)}`;
-   const mark=eligible||habitMarked(h,day)?habitCheckbox(h,day,eligible,eligible?label:`${label}, registro fora do plano. ${state}`):
-    `<span class="habit-neutral" title="${state}">${status==='paused'?ic('pause',16):'<span aria-hidden="true">–</span>'}<span class="vh">${esc(label)}, ${state.toLowerCase()}</span></span>`;
-   return `<div class="habit-day" ${day===T?'data-habit-today':''}><small>${DIA[d.getDay()]} <span>${d.getDate()}</span></small>${mark}</div>`;
-  }).join('');
-  return `<article class="habit-record"><div class="habit-row"><div class="t"><h3>${esc(h.n)}</h3><small>${frequency}${habitInfo(h,calendar,end)}</small></div>
-  <div class="habit-days" role="group" aria-label="Registros de ${esc(h.n)}">${cells}</div></div>${habitScheduleDetails(h,calendar)}</article>`;
- }).join('');
- return `<div class="top"><div><span class="crumb">MEU HUB / HÁBITOS</span><h1>Hábitos</h1></div></div>
- <section class="panel" id="habit-records"><h2>Registros</h2>${records?`<div class="habit-period"><p id="habit-period-date" tabindex="-1">${range}</p><div class="bar"><button class="pill" data-a="habit-week" data-id="older">7 dias anteriores</button>${offset?'<button class="pill" data-a="habit-week" data-id="newer">7 dias seguintes</button><button class="pill" data-a="habit-week" data-id="today">Voltar para hoje</button>':''}</div></div>${records}`:emp('hb','Nenhum hábito ainda. Comece com um simples.','Adicionar hábito','data-a="focusform" data-id="#fhb"')}</section>
- <section class="panel habit-create"><h2>Novo hábito</h2><form class="bar habit-form" id="fhb"><label class="lb capture-label grow">Nome<input class="in" name="n" placeholder="Ex.: Beber água" required></label>${habitFrequencyFields()}<button class="pill dark">Adicionar hábito</button></form></section>`;
-}
-function habitTodayList(){
- const rows=S.habits.map(h=>{
-  const calendar=habitCalendar(h),status=calendar.status(T);
-  return status==='daily'||status==='weekly'?`<div class="item">${habitCheckbox(h,T)}<div class="t">${esc(h.n)}<small>${habitInfo(h,calendar)}</small></div></div>`:'';
- }).join('');
- return rows||(S.habits.length?'<p class="empty">Nenhum hábito disponível para marcar hoje.</p>':emp('hb','Nenhum hábito cadastrado.','Criar hábito','data-v="habitos"'));
-}
-function habCard(){return `<div class="panel" data-card="habs"><h2>Hábitos de hoje</h2>${habitTodayList()}</div>`}
 document.addEventListener('change',e=>{const c=e.target.closest&&e.target.closest('[data-a="stog"],[data-a="htog"]');if(!c)return;
  if(c.dataset.a==='stog'){
   const t=S.tasks.find(x=>x.id===c.dataset.id),s=t?.sub?.find(x=>x.id===c.dataset.s);
@@ -1220,60 +945,6 @@ const FC=['Moradia','Alimentação','Transporte','Compras','Saúde','Lazer','Fé
 const opts=a=>a.map(c=>`<option>${c}</option>`).join('');
 const bst=p=>p>=100?'o':p>=80?'w':'';
 const finAlerts=(by,month=T.slice(0,7))=>Object.entries(budgetsAt(month)).map(([c,l])=>[c,Math.round((by[c]||0)/l*100)]).filter(x=>x[1]>=80);
-const MC=['var(--pink)','var(--mood-2)','var(--yellow)','var(--blue)','var(--green)'],MN=['Péssimo','Ruim','Ok','Bom','Ótimo'],EN=['Exausto','Baixa','Média','Alta','Máxima'];
-const moodBtns=(d,k)=>`<div class="mood">${[1,2,3,4,5].map(n=>`<button class="mb${(S.dia[d]||{})[k]===n?' on':''}" style="background:${MC[n-1]}" data-a="mood" data-id="${n}" data-d="${d}" data-k="${k}" aria-pressed="${(S.dia[d]||{})[k]===n}">${n}<small>${(k==='m'?MN:EN)[n-1]}</small></button>`).join('')}</div>`;
-function humorCard(){const e=S.dia[T]||{};return `<div class="panel" data-card="humor"><h2>Humor de hoje</h2>${moodBtns(T,'m')}<p class="empty" style="margin:var(--space-2) 0 0">${e.m?'Registrado: '+MN[e.m-1]+'. ':'Como você está hoje? '}<button class="pill" data-v="diario">Abrir diário</button></p></div>`}
-const dAvg=(k,n)=>{const v=[...Array(n)].map((_,i)=>(S.dia[ds(add(today,-i))]||{})[k]).filter(Boolean);return v.length?(v.reduce((a,b)=>a+b,0)/v.length).toFixed(1):'–'};
-const trend=k=>`<div class="mchart" role="img" aria-label="${k==='m'?'Humor':'Energia'} dos últimos 30 dias">${[...Array(30)].map((_,i)=>{const d=ds(add(today,i-29)),v=(S.dia[d]||{})[k]||0;return `<i title="${fmt(d)}: ${v||'sem registro'}" style="height:${v?v/5*100:3}%;background:${v?MC[v-1]:'var(--card)'}"></i>`}).join('')}</div>`;
-function insights(){
- const days=Object.keys(S.dia).filter(k=>S.dia[k].m),avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
- const cmp=(l,p)=>{
-  const A=[],B=[];
-  for(const k of days){const result=p(k);if(result!==null)(result?A:B).push(S.dia[k].m)}
-  return A.length<3||B.length<3?null:`${l}: humor médio ${avg(A).toFixed(1)} contra ${avg(B).toFixed(1)} nos outros dias.`;
- };
- return [cmp('Dias com todos os hábitos previstos feitos',k=>{const due=habitDue(k);return due.length?due.every(h=>habitMarked(h,k)):null}),cmp('Dias com sessão de foco',k=>(S.fm[k]||0)>0),cmp('Dias em que bati a meta de tarefas',k=>doneOn(k)>=S.goal)].filter(Boolean)}
-function diaArchiveYear(year){
- const y=+year,curY=today.getFullYear();
- if(!Number.isInteger(y)||y>=curY)return false;
- S.diaArchives=S.diaArchives||[];
- if(S.diaArchives.some(x=>x.year===y))return false;
- const pref=y+'-',entries={};let count=0;
- Object.keys(S.dia||{}).forEach(k=>{if(k.startsWith(pref)){entries[k]=S.dia[k];count++}});
- if(!count)return false;
- if(typeof snapPut==='function')snapPut('Antes de arquivar Diário '+y);
- const payload={year:y,entries,archivedAt:Date.now(),count};
- idbPut('dia-archive-'+y,JSON.stringify(payload));
- if(typeof DBr!=='undefined'&&DBr&&typeof P==='string')DBr.doc(P+'dia-archive-'+y).set(payload).catch(()=>{});
- Object.keys(entries).forEach(k=>delete S.dia[k]);
- S.diaArchives.push({year:y,count,archivedAt:payload.archivedAt});
- S.diaArchives.sort((a,b)=>b.year-a.year);
- return true;
-}
-async function diaUnarchiveYear(year){
- const y=+year;
- let payload=null;
- const raw=await idbGet('dia-archive-'+y);
- if(raw&&typeof raw==='string')try{payload=JSON.parse(raw)}catch(e){}
- if(!payload&&typeof DBr!=='undefined'&&DBr&&typeof P==='string'){try{const doc=await DBr.doc(P+'dia-archive-'+y).get();if(doc.exists)payload=doc.data()}catch(e){}}
- if(!payload||!payload.entries||typeof payload.entries!=='object'){toast('Arquivo do Diário de '+y+' não encontrado.');return false}
- S.dia=S.dia||{};let restored=0;
- Object.entries(payload.entries).forEach(([k,v])=>{if(!(k in S.dia)){S.dia[k]=v;restored++}});
- S.diaArchives=(S.diaArchives||[]).filter(x=>x.year!==y);
- render();toast('Diário de '+y+' restaurado ('+restored+' entradas).');
- return true;
-}
-function diario(){
- if(S.dvw==='ano')return diarioAno();
- const dt=add(today,S.ddo),d=ds(dt),e=S.dia[d]||{},has=v=>v.m||v.e||v.a||v.b||v.c||v.focus||(v.routine&&Object.keys(v.routine).length),ks=Object.keys(S.dia).filter(k=>has(S.dia[k])).sort().reverse().slice(0,8),ins=insights();
- const ta=(k,l,ph)=>`<label class="lb">${l}<textarea class="in ta" data-dk="${k}" data-dd="${d}" placeholder="${ph}">${esc(e[k]||'')}</textarea></label>`;
- return `<div class="top"><div><span class="crumb">MEU HUB / DIÁRIO</span><h1>Diário e humor<span class="sub-ed">Reflexões e registros</span></h1></div><div style="display:flex;gap:var(--space-2)"><button class="pill" data-a="dnav" data-n="-1" aria-label="Dia anterior">‹</button><button class="pill" data-a="dnav" data-n="0">Hoje</button><button class="pill" data-a="dnav" data-n="1" aria-label="Próximo dia" ${S.ddo>=0?'disabled':''}>›</button><button class="pill" data-a="dvw" data-id="ano">Revisão do ano</button></div></div>
- <div class="cards"><div class="panel wide hero"><h2>${DIAF[dt.getDay()]}, ${dt.getDate()} de ${MESF[dt.getMonth()]}</h2><div class="lb" style="margin-top:0">Humor geral</div>${moodBtns(d,'m')}<div class="lb">Energia geral</div>${moodBtns(d,'e')}${e.routine?`<div class="item"><div class="t">Registros da rotina<small>${[['m','Manhã'],['n','Noite']].map(([k,l])=>{const r=e.routine[k]||{};return l+': humor '+(MN[(r.m||0)-1]||'não registrado')+', energia '+(EN[(r.e||0)-1]||'não registrada')}).join(' · ')}</small></div></div>`:''}${e.focus?`<p>Foco do dia: ${esc(e.focus)}</p>`:''}${ta('a','Como foi o dia','Escreva livremente…')}${ta('b','Três vitórias','Pequenas ou grandes…')}${ta('c','Gratidão','Pelo que você é grato hoje?')}</div>
- <div class="panel"><h2>Últimos 30 dias</h2><div class="lb" style="margin-top:0">Humor (média 7 dias: ${dAvg('m',7)} · 30 dias: ${dAvg('m',30)})</div>${trend('m')}<div class="lb">Energia (média 7 dias: ${dAvg('e',7)} · 30 dias: ${dAvg('e',30)})</div>${trend('e')}</div>
- <div class="panel"><h2>Padrões</h2>${ins.length?ins.map(x=>`<div class="item"><div class="t">${esc(x)}</div></div>`).join(''):'<p class="empty">Registre o humor por alguns dias, com e sem hábitos, foco e metas cumpridas (mínimo de 3 dias de cada), e os padrões aparecem aqui.</p>'}</div>
- ${moodSpend()}<div class="panel wide"><h2>Entradas recentes</h2>${ks.map(k=>{const v=S.dia[k];return `<button class="item" style="width:100%;border:0;text-align:left;cursor:pointer;color:inherit" data-a="dgo" data-id="${k}"><div class="t">${fmt(k)}${v.m?` <span class="chip" style="background:${MC[v.m-1]}">${MN[v.m-1]}</span>`:''}<small>${esc(plain(v.a||v.b||v.c||'').slice(0,100))}</small></div></button>`}).join('')||emp('dia','Nenhuma entrada ainda. Comece registrando seu humor de hoje.','Registrar hoje','data-a="dnav" data-n="0"')}</div>${(()=>{const curY=today.getFullYear(),py={};Object.keys(S.dia||{}).forEach(k=>{const y=+k.slice(0,4);if(Number.isInteger(y)&&y>1900&&y<curY&&!(S.diaArchives||[]).some(a=>a.year===y))py[y]=(py[y]||0)+1});const arch=S.diaArchives||[];if(!Object.keys(py).length&&!arch.length)return '';return `<div class="panel wide"><h2>Arquivamento anual do Diário</h2><p class="empty" style="padding:0 0 var(--space-2)">Guarda entradas de anos encerrados no IndexedDB/nuvem para manter o dia a dia leve.</p><div class="bar">${Object.keys(py).sort().reverse().map(y=>`<button class="pill" data-a="dia-archive" data-id="${y}">Arquivar ${y} (${py[y]})</button>`).join('')}${arch.map(a=>`<button class="pill" data-a="dia-unarchive" data-id="${a.year}">Restaurar ${a.year} (${a.count})</button>`).join('')}</div></div>`})()}</div>`;
-}
-document.addEventListener('keydown',e=>{const g=e.target.closest&&e.target.closest('.mood');if(g&&/^Arrow(Left|Right|Up|Down)$/.test(e.key)){const bs=[...g.querySelectorAll('button')],i=bs.indexOf(e.target),n=bs[(i+(/Left|Up/.test(e.key)?-1:1)+bs.length)%bs.length];if(n){e.preventDefault();bs.forEach(x=>x.tabIndex=-1);n.tabIndex=0;n.focus()}}});
 document.addEventListener('keydown',e=>{const i=e.target;if(e.key==='Enter'&&i.dataset&&i.dataset.gdep){e.preventDefault();const x=parseFloat(String(i.value).replace(',','.')),g=S.fin.goals.find(y=>y.id===i.dataset.gdep);if(g&&x>0){g.saved+=x;render()}}});
 const tagsU=x=>String(x.tg??x.g??'').split(',').map(s=>s.trim().replace(/^#/,'').toLowerCase()).filter(Boolean);
 const normTags=s=>[...new Set(String(s||'').split(',').map(x=>x.trim().replace(/^#/,'').toLowerCase()).filter(Boolean))].join(', ');

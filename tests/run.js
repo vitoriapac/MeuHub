@@ -109,7 +109,8 @@ async function main() {
   const b = await launch(), { ev, waitFor } = b;
 
   // cada cenário começa num aparelho "limpo": sem dados locais, nuvem vazia, sem sessão
-  const open = async () => { await b.send('Page.navigate', { url }); await sleep(200); await waitFor('typeof FB==="object"&&FB.ready', 'Firebase simulado pronto', srv.slow ? 15000 : 8000) };
+  // Em rede lenta, o navegador pode enfileirar arquivos; considera até a soma dos atrasos individuais.
+  const open = async () => { await b.send('Page.navigate', { url }); await sleep(200); const scripts=srv.slow?(fs.readFileSync(path.join(ROOT,'index.html'),'utf8').match(/<script src=/g)||[]).length:0; await waitFor('typeof FB==="object"&&FB.ready', 'Firebase simulado pronto', srv.slow ? Math.max(15000, srv.slow * (scripts + 1) * (scripts + 2) / 2 + 5000) : 8000) };
   const fresh = async (offline = false) => {
     await b.send('Page.navigate', { url: url + 'limpar' }); await waitFor('document.title==="limpo"', 'limpar armazenamento');
     if (offline) await ev('localStorage.setItem("__offline","1")');
@@ -834,6 +835,12 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       await fresh(); await login('A');
       const r=await ev(`(()=>{S.rot={};S.tasks=[{id:'future',t:'Projeto',done:false,hd:T,due:ds(add(today,7))},{id:'late',t:'Atrasada',done:false,due:ds(add(today,-2))}];S.view='rotina';RT.date=T;RT.mode='n';RT.i=0;render();document.querySelector('[data-a=rtmove]').click();const late={...S.tasks[1]};S.tasks[0].hd=T;render();document.querySelector('[data-a=rtplan][data-id=future]').click();const one={...S.tasks[0]};return {one,late,tomorrow:ds(add(today,1)),original:ds(add(today,7)),old:ds(add(today,-2))}})()`);
       assert.strictEqual(r.one.hd,r.tomorrow);assert.strictEqual(r.one.due,r.original);assert.strictEqual(r.late.hd,r.tomorrow);assert.strictEqual(r.late.due,r.old);
+    }],
+    ['melhorias diárias mostram hábitos e sugestões editáveis', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{S.rot={};S.rotPrefs={};S.habits=[];S.events=[];S.tasks=[];S.view='rotina';RT.date=T;RT.mode='m';RT.i=2;render();const morning=document.querySelector('#main').innerText;S.fin.acc=[{id:'main',n:'Principal',ty:'cc',ini:0},{id:'other',n:'Outra',ty:'cc',ini:0}];S.fin.tx=[{id:'a',k:'out',t:'Mercado Central',cat:'Alimentação',ac:'other',d:T,v:10}];qa('dp');const f=document.querySelector('#fqa'),i=f.elements.t;i.value='Mercado Central';i.dispatchEvent(new Event('input',{bubbles:true}));const suggested={cat:f.elements.cat.value,ac:f.elements.ac.value};f.elements.cat.value='Outros';f.elements.cat.dispatchEvent(new Event('change',{bubbles:true}));i.value='Outra compra';i.dispatchEvent(new Event('input',{bubbles:true}));return {morning,suggested,kept:f.elements.cat.value,account:f.elements.ac.value}})()`);assert.match(r.morning,/Hábitos de hoje/i);assert.strictEqual(r.suggested.cat,'Alimentação');assert.strictEqual(r.suggested.ac,'other');assert.strictEqual(r.kept,'Outros');assert.strictEqual(r.account,'main');
+    }],
+    ['sugestões de despesa respeitam escolhas ao trocar o tipo de captura', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{S.fin.acc=[{id:'main',n:'Principal',ty:'cc',ini:0},{id:'other',n:'Outra',ty:'cc',ini:0}];S.fin.tx=[{id:'a',k:'out',t:'Mercado',cat:'Alimentação',ac:'other',d:T,v:10}];qa('dp');let f=document.querySelector('#fqa');f.elements.t.value='Mercado';f.elements.t.dispatchEvent(new Event('input',{bubbles:true}));f.elements.cat.value='Outros';f.elements.cat.dispatchEvent(new Event('change',{bubbles:true}));qa('tk');qa('dp');f=document.querySelector('#fqa');f.elements.t.value='Farmácia';f.elements.t.dispatchEvent(new Event('input',{bubbles:true}));return {cat:f.elements.cat.value,ac:f.elements.ac.value}})()`);assert.deepStrictEqual(r,{cat:'Outros',ac:'main'});
     }],
     ['rotina prioriza tarefas planejadas e inclui duração padrão na carga', async () => {
       await fresh(); await login('A');
@@ -4022,6 +4029,9 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.strictEqual(r.ruleToastImg, false);
       assert.strictEqual(r.rtImg, false);
       assert.match(r.rtHtml, /ok/);
+    }],
+    ['atalho da paleta abre e fecha pelo teclado', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}));const opened=!!document.querySelector('#cmdk');document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return {opened,closed:!document.querySelector('#cmdk')}})()`);assert.deepStrictEqual(r,{opened:true,closed:true});
     }],
     ['modo privacidade oculta miniaturas de notas, busca, revisão anual do diário e Ctrl+K', async () => {
       await fresh(); await login('A');

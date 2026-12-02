@@ -9,221 +9,6 @@ const K=v=>PRIV?'•':Math.abs(v)>=1000?(v/1000).toFixed(Math.abs(v)>=1e4?0:1).r
 const PAL8=['var(--pink)','var(--blue)','var(--yellow)','var(--green)','var(--chart-5)','var(--chart-6)','var(--chart-7)','var(--chart-8)','color-mix(in srgb,var(--pink) 65%,var(--blue))','color-mix(in srgb,var(--chart-6) 65%,var(--yellow))','color-mix(in srgb,var(--chart-7) 68%,var(--green))','color-mix(in srgb,var(--chart-8) 65%,var(--pink))','color-mix(in srgb,var(--s1) 60%,var(--blue))'];
 const ACT={cc:'Conta corrente',card:'Cartão de crédito',cash:'Dinheiro',inv:'Investimento'};
 const hm2=v=>String(v).padStart(2,'0');
-function simulatedCardCycle(purchase,card){const date=new Date(purchase+'T12:00:00'),close=+card.close||28,due=+card.due||10;if(!Number.isInteger(close)||close<1||close>31||!Number.isInteger(due)||due<1||due>31)throw Error('Confira fechamento e vencimento do cartão');let y=date.getFullYear(),m=date.getMonth(),closing=ds(new Date(y,m,Math.min(close,dimOf(y,m))));if(purchase>closing){const next=new Date(y,m+1,1);y=next.getFullYear();m=next.getMonth();closing=ds(new Date(y,m,Math.min(close,dimOf(y,m))))}const dm=new Date(y,due>close?m:m+1,1),payment=ds(new Date(dm.getFullYear(),dm.getMonth(),Math.min(due,dimOf(dm.getFullYear(),dm.getMonth()))));return {closing,payment}}
-function simulatePurchase(fin,accountId,start,amount,parts,rate,asOf,cardId,until){
- const accounts=fin.acc||[],account=accounts.find(a=>a.id===accountId&&a.ty!=='card');if(!account||!Number.isSafeInteger(amount)||amount<=0||!Number.isInteger(parts)||parts<1||parts>48||!Number.isFinite(rate)||rate<0||rate>100||!/^\d{4}-\d{2}-\d{2}$/.test(start)||start<asOf||Number.isNaN(Date.parse(start+'T12:00:00'))||ds(new Date(start+'T12:00:00'))!==start)throw Error('Dados inválidos');
- const card=cardId?accounts.find(a=>a.id===cardId&&a.ty==='card'):null;if(cardId&&!card)throw Error('Cartão inválido');const total=Math.round(amount*Math.pow(1+rate/100,parts)),share=Math.floor(total/parts),schedule=Array.from({length:parts},(_,i)=>{const d=addM(start,i),cycle=card?simulatedCardCycle(d,card):null;return {purchase:d,closing:cycle&&cycle.closing,d:cycle?cycle.payment:d,value:i===parts-1?total-share*(parts-1):share}}),last=[schedule[schedule.length-1].d,until||asOf].sort().pop(),events=[];let opening=Math.round((+account.ini||0)*100);
- for(const tx of fin.tx||[]){const ac=accounts.some(a=>a.id===tx.ac)?tx.ac:accounts[0]?.id,v=Math.round((+tx.v||0)*100);let delta=0;if(tx.k==='in'&&ac===accountId)delta=v;if(tx.k==='out'&&ac===accountId)delta=-v;if(tx.k==='tr'){if(ac===accountId)delta-=v;if(tx.to===accountId)delta+=v}if(!delta)continue;if(tx.d<asOf)opening+=delta;else if(tx.d<=last)events.push({d:tx.d,delta})}
- schedule.forEach(p=>events.push({d:p.d,scenario:-p.value}));
- if(!Number.isSafeInteger(total))throw Error('Valor muito alto');const dates=[...new Set([asOf,last,...events.map(e=>e.d)])].sort();let base=opening,scenario=opening,minBase=opening,minScenario=opening;for(const d of dates){for(const e of events.filter(x=>x.d===d)){base+=e.delta||0;scenario+=(e.delta||0)+(e.scenario||0)}minBase=Math.min(minBase,base);minScenario=Math.min(minScenario,scenario)}return {total,base,scenario,minBase,minScenario,start:asOf,end:last,schedule};
-}
-function simulationBudget(category,schedule){
- if(!category)return '';
- const costs=new Map();
- for(const p of schedule){
-  const month=p.purchase.slice(0,7);
-  costs.set(month,(costs.get(month)||0)+p.value/100);
- }
- const results=[];
- for(const [month,extra] of costs){
-  const limit=budgetsAt(month,S.fin)[category];
-  if(!(limit>0))continue;
-  const spent=(S.fin.tx||[]).filter(t=>t.d?.startsWith(month))
-   .reduce((sum,t)=>sum+(isExpense(t)&&t.cat===category?t.v:t.k==='in'&&t.rb&&t.rcat===category?-t.v:0),0);
-  results.push(`${month.slice(5)}/${month.slice(0,4)} · ${BRL(spent+extra)} de ${BRL(limit)}`);
- }
- return results.length?`<p>Orçamento de ${esc(category)} · ${results.join(' · ')}</p>`:'<p>Sem teto para a categoria nos meses afetados.</p>';
-}
-function purchaseAccountOptions(card){
- const accounts=(S.fin.acc||[]).filter(a=>(a.ty==='card')===card);
- const debit=card?'<option value="">Débito em conta</option>':'';
- return debit+accounts.map(a=>`<option value="${esc(a.id)}">${card?'Cartão: ':''}${esc(a.n)}</option>`).join('');
-}
-function simulationPanel(){
- const state=purchaseHypothesesState();
- return `<details class="panel"><summary>Simular compra</summary>
- <p class="empty">Projeção ilustrativa por conta, com lançamentos já cadastrados. Não inclui recorrências ainda não lançadas nem faturas futuras sem pagamento vinculado. Juros compostos incidem mensalmente sobre o total. Para cartão, a conta escolhida é usada somente nesta simulação: o cadastro não vincula uma conta ao cartão.</p>
- <form id="purchase-simulator" class="bar">
- <label class="lb capture-label">Conta<select class="in" name="account" required>${purchaseAccountOptions(false)}</select></label>
- <label class="lb capture-label">Forma de pagamento<select class="in" name="card">${purchaseAccountOptions(true)}</select></label>
- <label class="lb capture-label">Valor à vista (R$)<input data-fin-private class="in" name="amount" inputmode="decimal" required></label>
- <label class="lb capture-label">Data da compra ou primeiro pagamento<input class="in" type="date" name="date" value="${T}" min="${T}" required></label>
- <label class="lb capture-label">Parcelas<input class="in" name="parts" type="number" min="1" max="48" value="1" required></label>
- <label class="lb capture-label">Juros mensais (%)<input class="in" name="rate" type="number" min="0" max="100" step="0.01" value="0" required></label>
- <label class="lb capture-label">Categoria do orçamento<select class="in" name="category"><option value="">Sem categoria</option>${FC.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select></label>
- <button class="pill" ${(S.fin.acc||[]).some(a=>a.ty!=='card')?'':'disabled'}>Comparar cenários</button>
- </form>
- <div data-simulation-result aria-live="polite" tabindex="-1"></div>
- <section class="purchase-hypotheses" aria-labelledby="purchase-hypotheses-title">
- <h3 id="purchase-hypotheses-title">Hipóteses de compra</h3>
- <p>As hipóteses ficam apenas neste navegador, fora do backup e da sincronização. Ao abrir, a comparação usa os lançamentos atuais.</p>
- <form id="purchase-hypothesis" class="bar">
- <label class="lb capture-label">Nome da hipótese<input class="in" name="name" maxlength="120" autocomplete="off" required></label>
- <button class="pill">Guardar hipótese</button>
- </form>
- <p class="fin-live" role="status" data-purchase-hypothesis-status>${purchaseHypothesesNotice(state)}</p>
- <div data-purchase-hypotheses>${purchaseHypothesesList(state)}</div>
- </section>
- </details>`;
-}
-function purchaseComparison(form){
- const {account,card,date,amount,parts,rate,category}=form.elements;
- const problems=[];
- if(!(S.fin.acc||[]).some(a=>a.id===account.value&&a.ty!=='card'))problems.push('Conta indisponível. Escolha uma conta.');
- if(card.value&&!(S.fin.acc||[]).some(a=>a.id===card.value&&a.ty==='card'))problems.push('Cartão indisponível. Escolha outra forma de pagamento.');
- if(date.value&&date.value<T)problems.push('A data está no passado. Escolha hoje ou uma data futura.');
- if(problems.length)throw Error(problems.join(' '));
- const invalid='Confira valor, data, parcelas e juros.';
- const value=/^(\d+)(?:[,.](\d{1,2}))?$/.exec(amount.value.trim());
- if(!value||!form.checkValidity())throw Error(invalid);
- const params={
-  account:account.value,card:card.value,date:date.value,
-  amount:Number(value[1]+(value[2]||'').padEnd(2,'0')),
-  parts:Number(parts.value),rate:Number(rate.value),category:category.value
- };
- try{
-  const choice=simulatePurchase(S.fin,params.account,params.date,params.amount,params.parts,params.rate,T,params.card);
-  return {params,choice};
- }catch(err){throw Error(err.message==='Dados inválidos'?invalid:err.message)}
-}
-function renderPurchaseComparison(form){
- const out=form.parentElement.querySelector('[data-simulation-result]');
- try{
-  const {params,choice}=purchaseComparison(form);
-  const cash=simulatePurchase(S.fin,params.account,params.date,params.amount,1,0,T,'',choice.end);
-  const summary=(title,r,card)=>`<section class="panel"><h3>${title}</h3>
-  <p>Total da compra: ${BRL(r.total/100)}. Saldo final com compra: ${BRL(r.scenario/100)}. Menor saldo diário: ${BRL(r.minScenario/100)}. Impacto da compra no saldo final: ${BRL((r.scenario-r.base)/100)}.</p>
-  ${card?`<details><summary>Parcelas</summary>${r.schedule.map(x=>`<p>${BRL(x.value/100)} vence ${fmt(x.d)} ${x.d.slice(0,4)} (fecha ${fmt(x.closing)})</p>`).join('')}</details>`:''}
-  ${simulationBudget(params.category,r.schedule)}</section>`;
-  out.innerHTML=`<p>Referência: ${dtBR(T)}. Projeção até ${dtBR(choice.end)}. Base: saldo final ${BRL(choice.base/100)} e menor saldo diário ${BRL(choice.minBase/100)}.</p>
-  ${params.card?'<p>Cartão sem conta de pagamento vinculada: usando a conta escolhida apenas nesta simulação.</p>':''}
-  <div class="cards">${summary('À vista em conta',cash,false)}${summary(params.card?'Opção no cartão':'Opção configurada',choice,params.card)}</div>`;
- }catch(err){out.textContent=err.message}
-}
-const purchaseHypothesisChanges=new Map();
-function purchaseHypothesesState(){
- const key=localDraftKey('purchase-hypotheses');
- const changes=purchaseHypothesisChanges.get(key)||new Map();
- let raw,data;
- try{raw=localStorage.getItem(key)}catch(e){return {key,changes,persisted:[],error:'access'}}
- try{data=raw===null?[]:JSON.parse(raw)}catch(e){data=null}
- const valid=x=>x&&typeof x.id==='string'&&x.id&&typeof x.name==='string'&&x.name.trim()&&x.name.length<=120&&
-  typeof x.account==='string'&&x.account&&typeof x.card==='string'&&typeof x.category==='string'&&
-  typeof x.date==='string'&&x.date&&dtISO(dtBR(x.date))===x.date&&Number.isSafeInteger(x.amount)&&x.amount>0&&
-  Number.isInteger(x.parts)&&Number.isFinite(x.rate);
- if(!Array.isArray(data)||!data.every(valid)||new Set(data.map(x=>x.id)).size!==data.length){
-  return {key,changes,persisted:[],error:'corrupt'};
- }
- return {key,changes,persisted:data,error:''};
-}
-function purchaseHypothesesItems({changes,persisted}){
- const added=[...changes.values()].reverse().filter(Boolean);
- return [...added,...persisted.filter(x=>!changes.has(x.id))];
-}
-function persistPurchaseHypotheses(state,clearCorrupt=false){
- const {key,changes,error}=state;
- // Retém as operações por ID para aplicá-las aos dados mais recentes na próxima tentativa.
- if(changes.size)purchaseHypothesisChanges.set(key,changes);
- else purchaseHypothesisChanges.delete(key);
- if(error&&!(clearCorrupt&&error==='corrupt'))return false;
- if(!changes.size&&!clearCorrupt)return true;
- const items=purchaseHypothesesItems(state);
- try{
-  if(items.length)localStorage.setItem(key,JSON.stringify(items));
-  else localStorage.removeItem(key);
-  purchaseHypothesisChanges.delete(key);
-  return true;
- }catch(e){return false}
-}
-function purchaseHypothesesNotice({error,changes}){
- const notice=error==='access'?'O navegador impediu o acesso às hipóteses guardadas.':
-  error==='corrupt'?'As hipóteses guardadas estão ilegíveis. Descarte esses dados para guardar novas hipóteses.':'';
- if(!changes.size)return notice;
- const temporary='As alterações ficam disponíveis enquanto esta página estiver aberta.';
- return (notice||'O navegador não conseguiu guardar a lista.')+' '+temporary;
-}
-function purchaseHypothesesList(state){
- const items=purchaseHypothesesItems(state);
- const controls=state.error==='corrupt'?'<button class="pill" type="button" data-a="purchase-hypothesis-clear">Descartar dados ilegíveis</button>':
-  state.error||state.changes.size?'<button class="pill" type="button" data-a="purchase-hypothesis-retry">Tentar novamente</button>':'';
- const rows=items.map(x=>`<div class="item purchase-hypothesis-row">
- <div class="t"><strong>${esc(x.name)}</strong><small>${BRL(x.amount/100)} · ${dtBR(x.date)}</small></div>
- <div class="purchase-hypothesis-actions">
- <button class="pill" type="button" data-a="purchase-hypothesis-open" data-id="${esc(x.id)}" aria-label="Abrir ${esc(x.name)}">Abrir</button>
- <button class="pill" type="button" data-a="purchase-hypothesis-remove" data-id="${esc(x.id)}" aria-label="Remover ${esc(x.name)}">Remover</button>
- </div>
- </div>`).join('');
- return (controls?`<div class="bar">${controls}</div>`:'')+(rows||(!state.error?'<p class="empty">Nenhuma hipótese guardada.</p>':''));
-}
-function updatePurchaseHypotheses(panel,state,message=''){
- panel.querySelector('[data-purchase-hypotheses]').innerHTML=purchaseHypothesesList(state);
- panel.querySelector('[data-purchase-hypothesis-status]').textContent=[message,purchaseHypothesesNotice(state)].filter(Boolean).join(' ');
-}
-function savePurchaseHypothesis(form){
- const panel=form.closest('details');
- const status=panel.querySelector('[data-purchase-hypothesis-status]');
- const name=form.elements.name.value.trim();
- if(!name||name.length>120){status.textContent='Digite um nome de até 120 caracteres.';return}
- let params;
- try{({params}=purchaseComparison(panel.querySelector('#purchase-simulator')))}
- catch(err){status.textContent=err.message;return}
- const state=purchaseHypothesesState();
- if(state.error==='corrupt'){updatePurchaseHypotheses(panel,state);return}
- const id=uid()+uid();
- state.changes.set(id,{id,name,...params});
- const saved=persistPurchaseHypotheses(state);
- updatePurchaseHypotheses(panel,purchaseHypothesesState(),saved?'Hipótese guardada.':'');
-}
-function openPurchaseHypothesis(button,id){
- const panel=button.closest('details'),state=purchaseHypothesesState();
- const item=purchaseHypothesesItems(state).find(x=>x.id===id);
- if(!item){updatePurchaseHypotheses(panel,state,state.error?'':'Esta hipótese foi removida.');focusPurchaseHypotheses(panel);return}
- const form=panel.querySelector('#purchase-simulator'),fields=form.elements;
- for(const name of ['account','card']){
-  const field=fields[name],card=name==='card';
-  field.innerHTML=purchaseAccountOptions(card);
-  if(![...field.options].some(o=>o.value===item[name])){
-   const missing=new Option(card?'Cartão indisponível':'Conta indisponível',item[name]);
-   missing.disabled=true;
-   field.add(missing);
-  }
-  field.value=item[name];
- }
- fields.amount.value=Math.floor(item.amount/100)+','+String(item.amount%100).padStart(2,'0');
- fields.parts.value=item.parts;
- fields.rate.value=item.rate;
- fields.category.value=item.category;
- dtUp(form);
- fields.date.min=T;
- dtSet(fields.date,item.date);
- panel.querySelector('#purchase-hypothesis').elements.name.value=item.name;
- updatePurchaseHypotheses(panel,state);
- renderPurchaseComparison(form);
- panel.querySelector('[data-simulation-result]').focus();
-}
-function removePurchaseHypothesis(button,id){
- const panel=button.closest('details'),state=purchaseHypothesesState();
- let message='';
- if(id===undefined&&state.error==='corrupt'){
-  const cleared=persistPurchaseHypotheses(state,true);
-  message=cleared?'Dados ilegíveis descartados.':'Não foi possível descartar os dados ilegíveis.';
- }else if(id!==undefined&&purchaseHypothesesItems(state).some(x=>x.id===id)){
-  if(state.changes.has(id))state.changes.delete(id);
-  else state.changes.set(id,null);
-  if(persistPurchaseHypotheses(state))message='Hipótese removida.';
- }else if(id!==undefined&&!state.error)message='Esta hipótese foi removida.';
- updatePurchaseHypotheses(panel,purchaseHypothesesState(),message);
- focusPurchaseHypotheses(panel);
-}
-function retryPurchaseHypotheses(button){
- const panel=button.closest('details'),state=purchaseHypothesesState();
- const saved=persistPurchaseHypotheses(state);
- updatePurchaseHypotheses(panel,purchaseHypothesesState(),saved?'Hipóteses atualizadas.':'');
- focusPurchaseHypotheses(panel);
-}
-function focusPurchaseHypotheses(panel){
- (panel.querySelector('[data-purchase-hypotheses] button')||panel.querySelector('#purchase-hypothesis input')).focus();
-}
 function finInit(){const F=S.fin;F.acc=F.acc||[];F.rec=F.rec||[];F.recDismiss=F.recDismiss||[];F.rules=F.rules||[];F.tx=F.tx||[];F.bud=F.bud||{};F.goals=F.goals||[];F.prules=F.prules||[];F.split=F.split||[];F.bills=F.bills||[];F.archives=F.archives||[];if(!F.acc.length)F.acc.push({id:'main',n:'Conta principal',ty:'cc',ini:0});if(F.inv)invInit(F);return F}
 function finYearNetCents(F,year){
  const pref=year+'-',net={};F.acc.forEach(a=>net[a.id]=0);
@@ -306,69 +91,6 @@ function parseFinNL(str,vRaw,useDate){
  t=t.replace(/\s+(em|no|na|por|de|valor)\s*$/i,'').trim()||nl.t;
  return{t,v,d:nl.d,tg:normTags(tgs.join(', '))}}
 function bal(a){let b=+a.ini||0;S.fin.tx.forEach(t=>{if(t.d>T)return;const ac=accId(t),v=+t.v||0;if(t.k==='in'&&ac===a.id)b+=v;else if(t.k==='out'&&ac===a.id)b-=v;else if(t.k==='tr'){if(ac===a.id)b-=v;if(t.to===a.id)b+=v}});return b}
-function recurringAllowed(r,date){
- return (!r.ini||date>=r.ini)&&(!r.end||date<=r.end)&&!(r.skip||[]).includes(recurringId(r,date))&&!(r.pauses||[]).some(p=>date>=p.from&&date<=p.until);
-}
-function recurringId(r,date){return 'r_'+r.id+'_'+date.slice(0,7)}
-function nextRecurringDate(r){
- let cursor=r.ini&&r.ini>T?r.ini:T;
- for(;;){
-  const date=nextFixedDate(r.day,cursor);
-  if(r.end&&date>r.end)return '';
-  const pause=(r.pauses||[]).find(p=>date>=p.from&&date<=p.until);
-  if(pause){if(pause.until==='9999-12-31')return '';cursor=ds(add(new Date(pause.until+'T12:00'),1));continue}
-  if(recurringAllowed(r,date)&&!finInit().tx.some(t=>t.id===recurringId(r,date)))return date;
-  cursor=ds(add(new Date(date+'T12:00'),1));
- }
-}
-function recurringChange(r,v){
- const proposed={...r};
- if(v.action==='skip'){
-  const date=nextRecurringDate(r);
-  if(!date||date.slice(0,7)!==T.slice(0,7))return null;
-  proposed.skip=[...new Set([...(r.skip||[]),recurringId(r,date)])];
- }else if(v.action==='pause'){
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(v.until||'')||v.until<T||!nextRecurringDate(r))return null;
-  const id=T+'/'+v.until;
-  proposed.pauses=[...(r.pauses||[]).filter(p=>p.id!==id),{id,from:T,until:v.until}];
- }else if(v.action==='end'){
-  proposed.end=r.end&&r.end<T?r.end:ds(add(today,-1));
- }else return null;
- return proposed;
-}
-function recurringControls(r){
- const next=nextRecurringDate(r);
- if(!next)return '';
- return `<details class="fin-item-details"><summary>Gerenciar recorrência</summary>
- <form class="bar" data-rec-schedule="${esc(r.id)}">
- <label class="lb">Alteração<select class="in" name="action">${next.slice(0,7)===T.slice(0,7)?'<option value="skip">Pular este mês</option>':''}<option value="pause">Pausar até…</option><option value="end">Encerrar recorrência</option></select></label>
- <label class="lb" ${next.slice(0,7)===T.slice(0,7)?'hidden':''}>Pausar até<input class="in" type="date" name="until" min="${T}"></label>
- <output class="fin-live" aria-live="polite">${next.slice(0,7)===T.slice(0,7)?recurringImpact(r,{action:'skip'}):'Informe até quando pausar.'}</output>
- <button class="pill">Confirmar alteração</button></form></details>`;
-}
-function recurringImpact(r,v){
- const change=recurringChange(r,v);
- if(!change)return 'Informe um prazo válido para a pausa.';
- const next=nextRecurringDate(change);
- return next?'Próximo vencimento após a alteração: '+datePt(next)+'.':'Sem próximos vencimentos após a alteração.';
-}
-function previewRecurring(form){
- const r=finInit().rec.find(x=>x.id===form.dataset.recSchedule);
- if(!r)return;
- const v=Object.fromEntries(new FormData(form));
- form.elements.until.closest('label').hidden=v.action!=='pause';
- form.querySelector('output').textContent=recurringImpact(r,v);
-}
-function genRec0(){
- const F=finInit(),ids=new Set(F.tx.map(t=>t.id));let n=0;
- F.rec.forEach(r=>{const s=r.ini||T;let y=+s.slice(0,4),m=+s.slice(5,7)-1;if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||m<0||m>11)return;
-  while(y<today.getFullYear()||(y===today.getFullYear()&&m<=today.getMonth())){const d=ds(new Date(y,m,Math.min(+r.day||1,dimOf(y,m))));
-   if(d>T||(r.end&&d>r.end))break;
-   if(d>=s){const id='r_'+r.id+'_'+d.slice(0,7);if(recurringAllowed(r,d)&&!ids.has(id)){F.tx.push({id,k:r.k,t:r.t,v:r.v,cat:r.cat,d,ac:r.ac,rc:r.id});ids.add(id);n++}}
-   if(++m>11){m=0;y++}}});
- return n}
-function recReminder(r){let y=today.getFullYear(),m=today.getMonth();if(r.day<today.getDate())m++;const d=ds(new Date(y,m,Math.min(r.day,dimOf(y,m)))),eid=uid();S.events.push({id:eid,t:'Conta: '+r.t,d,h:'09:00',e:'',r:'m',rm:'',c:'p',billDay:r.day,until:r.end||'',finRec:r.id,skip:r.skip||[],pauses:r.pauses||[]});finInit().bills.push({id:uid(),n:r.t,v:r.v,day:r.day,eid,rec:r.id,ac:r.ac,end:r.end||''})}
-function recReminderUpdate(r){const b=finInit().bills.find(x=>x.rec===r.id);if(!b)return;Object.assign(b,{n:r.t,v:r.v,day:r.day,ac:r.ac,end:r.end||''});const e=S.events.find(x=>x.id===b.eid);if(e){const y=+e.d.slice(0,4),m=+e.d.slice(5,7)-1;e.t='Conta: '+r.t;e.billDay=r.day;e.until=r.end||'';e.finRec=r.id;e.skip=r.skip||[];e.pauses=r.pauses||[];e.d=ds(new Date(y,m,Math.min(r.day,dimOf(y,m))))}}
 const INVEST_LABELS={aporte:'Aporte',resgate:'Resgate',rendimento:'Rendimento'};
 const isInvestment=t=>Object.hasOwn(INVEST_LABELS,t.investOp);
 const isExpense=t=>t.k==='out'&&!isInvestment(t);
@@ -1949,3 +1671,26 @@ function splSettle(ids,p,net){
  E.forEach(e=>{e.st=1;e.sd=T});toast(Math.abs(net)<.01?'Contas quites com '+esc(p):(net>0?'Recebido de ':'Pago a ')+esc(p)+': '+BRL(Math.abs(net)))}
 document.addEventListener('change',e=>{const i=e.target;if(!i||!i.dataset||!i.dataset.rm)return;const g=finInit().goals.find(x=>x.id===i.dataset.rm);if(g){g.rm=+i.value;const a=avgOut3();if(a>0)g.target=Math.round(g.rm*a);save();render()}});
 
+
+const FTABS=[['geral','Visão geral','overview'],['inv','Investimentos','trend'],['analise','Análises','chart'],['lanc','Lançamentos','ledger'],['orc','Orçamentos e metas','budget'],['contas','Contas e recorrentes','bank'],['regras','Regras e importação','rules']];
+function financas(){
+ if(S.fvw==='ano')return relAnual();
+ const tab=FTABS.some(x=>x[0]===S.ftab)?S.ftab:'lanc';
+ const tail=tab==='analise'?`<div class="fin-tail">${simulationPanel()}${cashStressPanel()}</div>`:tab==='regras'?finClearPanel():'';
+ return financasMes(tab)+tail;
+}
+/* vencimentos na tela Hoje */
+function dues(n,includePayments=false){
+ const F=finInit(),out=[],end=ds(add(today,n)),push=(d,t,v,k,x)=>out.push({d,t,v,k,...(x||{})});
+ F.bills.filter(b=>!b.rec||!F.rec.some(r=>r.id===b.rec)).forEach(b=>{for(let i=0;i<=n;i++){const d=add(today,i),dd=Math.min(+b.day||1,dimOf(d.getFullYear(),d.getMonth()));if(d.getDate()===dd&&billInRange(b,ds(d)))push(ds(d),b.n,b.v,'bill',{id:b.id,ac:b.ac,account:b.ac?accName(b.ac):'Conta não vinculada'})}});
+ F.acc.filter(a=>a.ty==='card').forEach(a=>[-1,0,1].forEach(o=>{const iv=invoice(a,o);if(iv.left>0&&iv.due>=T&&iv.due<=end)push(iv.due,'Fatura '+a.n,iv.left,'card',{id:a.id,ac:a.id,o,account:'Conta de pagamento não vinculada'})}));
+ F.tx.forEach(t=>{if(t.k==='tr'||t.k==='iv'||t.d<=T||t.d>end)return;const a=F.acc.find(x=>x.id===accId(t));if(a&&a.ty==='card')return;push(t.d,t.t,t.v,t.k==='in'?'in':isInvestment(t)?'investment':'sched',{txid:t.id,ac:accId(t),account:t.ac?accName(t.ac):'Conta não vinculada',subscription:t.k==='out'&&t.cat==='Assinaturas'&&!!t.rc,installment:t.pc?t.pc.i+'/'+t.pc.n:''})});
+ F.rec.forEach(r=>{for(let i=1;i<=n;i++){const d=add(today,i),iso=ds(d),dd=Math.min(+r.day||1,dimOf(d.getFullYear(),d.getMonth())),id='r_'+r.id+'_'+iso.slice(0,7);if(d.getDate()===dd&&recurringAllowed(r,iso)&&!F.tx.some(t=>t.id===id))push(iso,r.t,r.v,r.k==='in'?'in':'sched',{rec:r.id,ac:r.ac||F.acc[0].id,account:r.ac?accName(r.ac):'Conta não vinculada',subscription:r.k==='out'&&r.cat==='Assinaturas'})}});
+ if(includePayments)F.tx.filter(t=>t.k==='tr'&&t.invoice&&t.d>T&&t.d<=end).forEach(t=>push(t.d,t.t,t.v,'payment',{txid:t.id,ac:accId(t),to:t.to,account:accName(accId(t))}));
+ return out.sort((a,b)=>a.d.localeCompare(b.d))}
+function duesPanel(){
+ const L=dues(7),td=L.filter(x=>x.d===T),wk=L.filter(x=>x.d>T),month=dues(30).filter(x=>x.k!=='in'),tot=a=>a.filter(x=>x.k!=='in').reduce((s,x)=>s+x.v,0);
+ const row=x=>{const dd=mDays(x.d),when=dd===0?'hoje':dd===1?'amanhã':DIA[new Date(x.d+'T00:00').getDay()]+', '+fmt(x.d);
+  return `<div class="item"><span class="chip c-${x.k==='card'?'b':x.k==='bill'?'y':x.k==='in'?'g':'p'}">${when}</span><div class="t">${esc(x.t)}<small>${x.subscription?'Assinatura':{card:'Vencimento de fatura',bill:'Conta fixa',sched:'Despesa agendada',in:'Receita prevista'}[x.k]}${x.installment?' · Parcela '+esc(x.installment):''} · ${esc(x.account||'Conta não vinculada')}</small></div><strong class="${x.k==='in'?'pos':''}">${x.k==='in'?'+ ':''}${BRL(x.v)}</strong>${x.k==='card'?`<button class="pill" data-a="payfat" data-id="${x.id}" data-o="${x.o}">Pagar</button>`:''}</div>`};
+ return `<div class="panel"><h2>Contas e vencimentos</h2>${L.length?`<p class="empty" style="padding:0 0 var(--space-2)">${td.length?'Hoje: <strong>'+BRL(tot(td))+'</strong> a pagar. ':'Nada vence hoje. '}Próximos 7 dias: <strong>${BRL(tot(wk))}</strong>.</p>${L.map(row).join('')}`:'<p class="empty">Nada a pagar ou receber nos próximos 7 dias. Cadastre contas fixas, recorrentes e cartões em Finanças.</p>'}<p class="empty">Próximos 30 dias: <strong>${BRL(tot(month))}</strong> em valores previstos. Uma conta fixa e uma recorrente podem representar a mesma despesa; confira antes de somar. Lançamentos comuns de hoje não entram nesta previsão.</p>${month.length?`<details><summary>Ver valores previstos</summary>${month.map(row).join('')}</details>`:''}</div>`}
+function payInv(id,o){if(!$('#ffin')){S.fvw='mes';S.ftab='lanc';render()}const a=S.fin.acc.find(x=>x.id===id),f=$('#ffin');if(!a||!f)return;const newTx=f.closest('#tx-new');if(newTx)newTx.open=true;const iv=invoice(a,o);if(!iv.left){toast('Esta fatura já foi paga ou agendada');return}f.className='bar ktr advo';const s=(n,v)=>{const el=f.querySelector('[name='+n+']');if(n==='d')dtSet(el,v);else if(el)el.value=v};s('k','tr');s('t','Pagamento da fatura: '+a.n);s('v',iv.left.toFixed(2));s('d',iv.due);s('to',a.id);let marker=f.querySelector('[name=invoice]');if(!marker){marker=document.createElement('input');marker.type='hidden';marker.name='invoice';f.appendChild(marker)}marker.value=iv.end;const x=S.fin.acc.find(y=>y.id!==a.id&&y.ty!=='card');if(x)s('ac',x.id);trValid(f);f.querySelector('[name=t]').focus();window.scrollTo({top:0,behavior:SMOOTH()});toast(iv.legacy?'Há transferência antiga para este cartão; confira antes de lançar.':'Confira a conta e o valor antes de lançar')}

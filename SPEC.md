@@ -41,7 +41,7 @@ Painel pessoal (tarefas, agenda, hábitos, notas, finanças, Spotify, clima…) 
 
 ## Stack
 
-- HTML + CSS + JS puro em **scripts clássicos** (`<script src>` em ordem, mesmo escopo global) em 8 arquivos. Sem build, sem npm, sem framework.
+- HTML + CSS + JS puro em **scripts clássicos** (`<script src>` em ordem, mesmo escopo global) em 25 arquivos. Sem build, sem npm, sem framework.
 - Firebase JS SDK **compat 10.12.2** (app, auth, firestore) via `www.gstatic.com`, carregado só no site.
 - Fonte Outfit local (`fonts/outfit-*.woff2`). APIs externas: Open-Meteo, Spotify embed, Brapi, AwesomeAPI, OpenLibrary, iTunes, Wikipédia.
 - Hospedagem: GitHub Pages, branch `main`, raiz → https://vitoriapac.github.io/MeuHub/
@@ -64,12 +64,29 @@ manifest.webmanifest → manifesto do PWA (nome, ícones, modo standalone e atal
 sw.js              → Service Worker (cache da casca e da fonte para abrir sem internet)
 img/               → ícones do aplicativo (SVG, 192, 512, maskable e apple-touch-icon)
 css/style.css      → toda a aparência (tema claro/escuro por variáveis)
-js/core.js         → estado S, utilidades, telas base (tarefas, agenda, notas, hábitos, temas), atalhos
+js/core.js         → estado S, utilidades, telas base (tarefas, agenda, notas, temas), atalhos
+js/projetos.js     → projetos, vínculos, custos e datas
+js/habitos.js      → regras, registros e telas de hábitos
+js/diario.js       → diário, humor, revisão anual e arquivamento
 js/sync.js         → sincronização, Firebase, tela de login, troca de conta
-js/financas.js     → Finanças (contas, cartões, lançamentos, fluxo de caixa, reserva, divisão de despesas)
+js/financas.js     → Finanças (abas, contas, vencimentos, cartões, lançamentos, fluxo de caixa, reserva, divisão de despesas)
+js/financas-recorrencias.js → geração e gestão de recorrências
+js/financas-simulacao.js → simulação de compras e hipóteses locais
 js/financas-import.js → importação de extratos (CSV, OFX) e categorização automática
 js/financas-invest.js → módulo de investimentos (carteira, cotações, balanceamento, proventos, valuation)
-js/recursos.js     → busca, desfazer, menu, acessibilidade, PWA, lixeira, lembretes, rotina, leituras, paleta, datas
+js/menu.js         → navegação, menu e perfis de visualização
+js/planejamento.js → carga, disponibilidade e distribuição de tarefas
+js/captura.js      → captura rápida e integração com compras
+js/desfazer.js     → histórico de desfazer e refazer
+js/recursos.js     → acessibilidade e PWA
+js/lixeira.js      → exclusões, retenção e restauração
+js/busca.js        → busca global e paleta de comandos
+js/datas.js        → campos de data no padrão brasileiro
+js/conexoes.js     → vínculos e navegação entre registros
+js/versoes.js      → versões automáticas locais e restauração
+js/lembretes.js    → alertas, conferência financeira e resumo diário
+js/leituras.js     → leituras, mídia, estante e capas
+js/rotina.js       → rotina guiada, etapas e histórico
 js/inicio.js       → Início, Spotify, clima, frase do dia, tour
 js/main.js         → telas (V), render(), listeners centrais e inicialização — sempre o último
 README.md          → visão geral, configuração do Firebase e uso

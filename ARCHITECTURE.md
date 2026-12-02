@@ -9,7 +9,7 @@ Este documento descreve como o **Meu Hub** é construído por dentro: a divisão
 O Meu Hub segue uma arquitetura **zero-build, local-first e sem dependências de execução (zero-npm)**:
 
 - **Sem etapa de compilação:** os arquivos `.html`, `.css` e `.js` da pasta raiz são servidos exatamente como estão pelo GitHub Pages (`https://vitoriapac.github.io/MeuHub/`) ou por qualquer servidor estático local (`python -m http.server 8080`).
-- **Scripts clássicos em escopo global compartilhado:** em vez de bundlers ou ES Modules (`import`/`export`), os 8 arquivos JavaScript são carregados em sequência determinística no `index.html`. Símbolos globais curtos (`S`, `V`, `PAL`, `render`, `save`, `$`, `esc`, `toast`) funcionam como a API interna entre os módulos.
+- **Scripts clássicos em escopo global compartilhado:** em vez de bundlers ou ES Modules (`import`/`export`), os 25 arquivos JavaScript são carregados em sequência determinística no `index.html`. Símbolos globais curtos (`S`, `V`, `PAL`, `render`, `save`, `$`, `esc`, `toast`) funcionam como a API interna entre os módulos.
 - **Local-first com sincronização em nuvem:** toda leitura e escrita da interface acontece instantaneamente sobre o objeto em memória `S` e no `localStorage` (`hub-v1`). O Firebase Firestore atua como camada de replicação assíncrona em segundo plano, com mescla automática item a item (`merge3`).
 - **Isolamento rigoroso entre contas:** cada conta Google lê e grava apenas em `data/users/<uid>/` no Firestore, e a troca de usuário no mesmo navegador isola o estado local em `hub-acct-<uid>`.
 
@@ -52,11 +52,29 @@ flowchart LR
     HTML["index.html\n(Casca + Containers)"] --> CSS["css/style.css\n(Design Tokens + Layout)"]
     HTML --> FB["Firebase SDK 10.12.2\n(app, auth, firestore)"]
     FB --> S1["1. js/core.js\nEstado S, Persistência,\nTemas, Telas Base"]
-    S1 --> S2["2. js/sync.js\nAuth, Firestore Chunks,\nmerge3, acctSwap"]
-    S2 --> S3["3. js/financas.js\nContas, Cartões, Gráficos SVG,\nFluxo de Caixa, Regras"]
-    S3 --> S4["4. js/recursos.js\nMenu, Busca, Ctrl+K, Undo,\nRotina, Lixeira, PWA, Datas"]
-    S4 --> S5["5. js/inicio.js\nHero KPIs, Linha do Tempo,\nSpotify, Clima, Tour"]
-    S5 --> S6["6. js/main.js\nMapa V, render(), Eventos,\nAtalhos URL, fbInit(), SW"]
+    S1 --> PROJ["2. js/projetos.js\nProjetos e validação de datas"]
+    PROJ --> HAB["3. js/habitos.js\nRegras e registros de hábitos"]
+    HAB --> DIARIO["4. js/diario.js\nDiário, humor e revisão anual"]
+    DIARIO --> S2["5. js/sync.js\nAuth, Firestore Chunks,\nmerge3, acctSwap"]
+    S2 --> S3["6. js/financas.js\nContas, vencimentos, abas,\nfluxo de caixa e regras"]
+    S3 --> REC["7. js/financas-recorrencias.js\nGeração e gestão de recorrências"]
+    REC --> SIM["8. js/financas-simulacao.js\nSimulação e hipóteses"]
+    SIM --> FI["9–10. js/financas-import.js e financas-invest.js\nImportação e investimentos"]
+    FI --> MENU["11. js/menu.js\nNavegação e perfis"]
+    MENU --> PLAN["12. js/planejamento.js\nCarga, janelas e encaixes"]
+    PLAN --> CAP["13. js/captura.js\nCaptura rápida e compras"]
+    CAP --> UNDO["14. js/desfazer.js\nHistórico de alterações"]
+    UNDO --> S4["15. js/recursos.js\nAcessibilidade e PWA"]
+    S4 --> LIX["16. js/lixeira.js\nItens excluídos e restauração"]
+    LIX --> BUSCA["17. js/busca.js\nBusca e paleta de comandos"]
+    BUSCA --> DAT["18. js/datas.js\nCampos de data brasileiros"]
+    DAT --> CON["19. js/conexoes.js\nVínculos entre itens"]
+    CON --> VER["20. js/versoes.js\nCópias locais e restauração"]
+    VER --> REM["21. js/lembretes.js\nAlertas e resumo diário"]
+    REM --> LEIT["22. js/leituras.js\nColeção, estante e capas"]
+    LEIT --> ROT["23. js/rotina.js\nRotina guiada e resumo"]
+    ROT --> S5["24. js/inicio.js\nHero KPIs, Linha do Tempo,\nSpotify, Clima, Tour"]
+    S5 --> S6["25. js/main.js\nMapa V, render(), Eventos,\nAtalhos URL, fbInit(), SW"]
 ```
 
 | Arquivo | Linhas aprox. | Papel arquitetural e principais símbolos exportados no escopo global |
@@ -65,12 +83,29 @@ flowchart LR
 | [`manifest.webmanifest`](file:///c:/Users/vitor/Documents/MeuHub/manifest.webmanifest) | 54 | Metadados PWA (`display: standalone`, `lang: pt-BR`, ícones 192/512/maskable e 5 atalhos de ação rápida: Hoje, Nova tarefa, Novo gasto, Agenda e Finanças). |
 | [`sw.js`](file:///c:/Users/vitor/Documents/MeuHub/sw.js) | 53 | Service Worker: precache da casca na versão `VER`, limpeza de caches antigos no `activate`, cache de fontes/capas e suporte a notificações do sistema. |
 | [`css/style.css`](file:///c:/Users/vitor/Documents/MeuHub/css/style.css) | 477 | Sistema visual completo baseado em custom properties (`--bg`, `--card`, `--ink`, `--p`, `--s1`..`--s4`, `--mood-2`, `--pos`, `--tag-bg`, `--chart-5`..`--chart-8`), suporte a tema claro/escuro (`[data-theme="dark"]`), alto contraste (`[data-hc="1"]`), redução de movimento (`[data-rmo="1"]`), modo privacidade (`html[data-priv="1"]`), responsivo mobile (`@media (max-width:860px)`) e folha de impressão (`@media print`). |
-| [`js/core.js`](file:///c:/Users/vitor/Documents/MeuHub/js/core.js) | 551 | Utilitários base (`$`, `esc`, `uid`, `ds`, `fmt`, `cfg`), `DEF_STATE()`, `save()`, `storageSummary()`, paletas `PAL`, `applyTheme()`, Pomodoro (`pomoTick`, `pomoDraw`), lembretes (`remind`) e views fundamentais (`dash()` preguiçosa via `DASH_CARDS`, `agenda`, `notas`, `tarefas`, `links`, `backup`, `aparencia`, `habitos`, `diario`, `hoje`, `etiquetas`, `metas`). |
+| [`js/core.js`](file:///c:/Users/vitor/Documents/MeuHub/js/core.js) | 551 | Utilitários base (`$`, `esc`, `uid`, `ds`, `fmt`, `cfg`), `DEF_STATE()`, `save()`, `storageSummary()`, paletas `PAL`, `applyTheme()`, Pomodoro (`pomoTick`, `pomoDraw`), lembretes (`remind`) e views fundamentais (`dash()` preguiçosa via `DASH_CARDS`, `agenda`, `notas`, `tarefas`, `links`, `backup`, `aparencia`, `hoje`, `etiquetas`, `metas`). |
+| [`js/projetos.js`](js/projetos.js) | — | Projetos, vínculos, custos e datas de acompanhamento. |
+| [`js/habitos.js`](js/habitos.js) | — | Regras históricas, frequências, pausas, sequências e telas de hábitos. |
+| [`js/diario.js`](js/diario.js) | — | Diário, humor, revisão anual e arquivamento de entradas. |
 | [`js/sync.js`](file:///c:/Users/vitor/Documents/MeuHub/js/sync.js) | 142 | Configuração `FB_CONFIG`, lista sincronizável `SK` (inclui `keys`, `hc`, `rmo`), inicialização do Firebase (`fbInit`), tela de login (`gateShow`, `gateR`), isolamento entre contas sem empacotar `hub-snaps` (`acctSwap`), alerta mobile em `setSt()`, motor de mescla de 3 vias (`merge3`), fragmentação em blocos de 300k chars (`chunks`) e sincronização em tempo real (`pullRemote`, `push`, `syncSoon`). |
-| [`js/financas.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas.js) | 713 | Motor financeiro: `finInit`, recorrências (`genRec0`), cálculo de faturas (`invoice`), gráficos SVG com `PAL8` tokenizado, `financasMes(tab)` preguiçoso por aba, projeção de fluxo de caixa (`cashFlow`), reserva (`reservaPanel`), divisão (`splitPanel`) e relatório anual (`relAnual`). |
+| [`js/financas.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas.js) | 713 | Motor financeiro: `finInit`, cálculo de faturas (`invoice`), gráficos SVG com `PAL8` tokenizado, `financasMes(tab)` preguiçoso por aba, projeção de fluxo de caixa (`cashFlow`), reserva (`reservaPanel`), divisão (`splitPanel`), vencimentos (`dues`, `duesPanel`), navegação financeira (`FTABS`, `financas`) e relatório anual (`relAnual`). |
+| [`js/financas-recorrencias.js`](js/financas-recorrencias.js) | — | Geração, pausas, alterações e lembretes de recorrências financeiras. |
+| [`js/financas-simulacao.js`](js/financas-simulacao.js) | — | Simulação de compras, parcelas, comparação de cenários e hipóteses locais. |
 | [`js/financas-import.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas-import.js) | 221 | Importação de extratos (`parseCSV`, `parseOFX`, `prepCSV`, `prepOFX`, `impPanel`, `impRows`) e categorização automática (`CATDIC`, `dictCat`, `dictSub`, `ruleCat`, `histCat`). |
 | [`js/financas-invest.js`](file:///c:/Users/vitor/Documents/MeuHub/js/financas-invest.js) | 550 | Módulo de investimentos: carteira, balanceamento em 2 níveis, proventos, valuation, metas e cotações automáticas (`invInit`, `invEnsureQuotes`, `invPanel`, simulador). |
-| [`js/recursos.js`](file:///c:/Users/vitor/Documents/MeuHub/js/recursos.js) | 695 | Roteador das 6 abas de Finanças (`FTABS`, `financas`), `projetos`, `arquivados`, captura rápida (`qa`), busca global (`busca`), Undo/Redo (`UH`, `UR`, `track`, `undo`, `redo`), menu personalizável (`menuCfg`, `renderMenu`, `menuView`), acessibilidade (`applyA11y`), PWA (`pwaInstall`), lixeira com retenção de 30 dias (`trashSweep`), alertas (`attention`), carga (`dayLoad`, `autoSlot`), rotina guiada (`rotina`), conexões (`lkSet`, `lkDraw`), leituras e estante de livros/filmes (`leituras`, `readShelf`, `findCover`), comando rápido `Ctrl+K` (`ckOpen`), modo privacidade (`PRIV`, `togglePriv`), versões locais (`snaps`, `snapPut`, `snapRestore`) e entrada de data brasileira (`dtUp`, `dtSet`). |
+| [`js/menu.js`](js/menu.js) | — | Navegação, ícones, menu personalizável, barra móvel e perfis de visualização. Compartilha os símbolos globais com os demais scripts. |
+| [`js/planejamento.js`](js/planejamento.js) | — | Carga diária, disponibilidade, encaixe de tarefas e distribuição semanal. Compartilha os símbolos globais com os demais scripts. |
+| [`js/captura.js`](js/captura.js) | — | Formulário de captura rápida, sugestões financeiras e integração com listas de compras. As ações de envio permanecem no controlador principal. |
+| [`js/desfazer.js`](js/desfazer.js) | — | Histórico de alterações, desfazer, refazer e controle de concorrência entre abas e contas. |
+| [`js/recursos.js`](file:///c:/Users/vitor/Documents/MeuHub/js/recursos.js) | 695 | `arquivados`, acessibilidade (`applyA11y`), PWA (`pwaInstall`), modo privacidade (`PRIV`, `togglePriv`). |
+| [`js/lixeira.js`](js/lixeira.js) | — | Registro de exclusões, retenção e restauração de itens. |
+| [`js/busca.js`](js/busca.js) | — | Busca global, paleta de comandos e atalhos associados. |
+| [`js/datas.js`](js/datas.js) | — | Apresentação, edição e validação de campos de data no padrão brasileiro. |
+| [`js/conexoes.js`](js/conexoes.js) | — | Vínculos entre registros, busca e navegação contextual, além da limpeza de referências antigas. |
+| [`js/versoes.js`](js/versoes.js) | — | Criação, consulta e restauração de versões automáticas locais. Compartilha os símbolos globais com os demais scripts. |
+| [`js/lembretes.js`](js/lembretes.js) | — | Alertas de tarefas, agenda, hábitos e finanças, conferência financeira e resumo diário. Compartilha os símbolos globais com os demais scripts. |
+| [`js/leituras.js`](js/leituras.js) | — | Coleção de leituras e mídia, estante, capas, progresso e edição dos itens. Compartilha os símbolos globais com os demais scripts. |
+| [`js/rotina.js`](js/rotina.js) | — | Rotinas guiadas da manhã e da noite, etapas, preferências, histórico e convite na tela inicial. Ações continuam centralizadas em `js/main.js`; o script compartilha os símbolos globais do aplicativo. |
 | [`js/inicio.js`](file:///c:/Users/vitor/Documents/MeuHub/js/inicio.js) | 200 | Painel inicial modular: resumo Hero com anel SVG e sparkline (`heroCard`, `kRing`, `kSpark`), linha do tempo (`lineCard`), player persistente do Spotify com `ResizeObserver` e barra flutuante `.sp-float`/`.sp-min` (`spCard`, `spSync`), clima Open-Meteo com cache (`wxCard`, `wxLoad`), frase do dia (`frCard`), tour guiado (`tourOpen`) e dados de exemplo (`exLoad`, `exClear`). |
 | [`js/main.js`](file:///c:/Users/vitor/Documents/MeuHub/js/main.js) | 735 | Paginação (`PG`, `pgMore`), tabela `V` (20 telas), `render(opts)` (com `{save:false}`), delegação organizada por mapas (`CLICK_EARLY`, `CLICK_ACTIONS`, `SUBMIT_EARLY`, `SUBMIT_BY_ID`, `SUBMIT_BY_DATA`), higienização de colagem em `.rt` via `clean()`, validação/restauração completa (`validBackup`, `#bkfile`, `#bkmerge`), parâmetros de URL (`?v=`, `?qa=`), `fbInit()` e registro do `sw.js`. |
 | [`tests/unit.test.js`](file:///c:/Users/vitor/Documents/MeuHub/tests/unit.test.js) | — | Testes unitários rápidos em Node (`node:test` + `node:vm`) para funções puras (`esc`, `ds`, `fmt`, `chunks`, `merge3`, `norm`, `num`, `simulatedCardCycle`, `simulatePurchase`, `parseFinNL`). |
@@ -194,7 +229,7 @@ O Meu Hub funciona como aplicativo instalável (Android, iOS, Windows, macOS e L
 
 1. **[`manifest.webmanifest`](file:///c:/Users/vitor/Documents/MeuHub/manifest.webmanifest):** define `display: "standalone"`, orientação, cores e 5 atalhos de contexto no ícone do app (`Hoje`, `Nova tarefa`, `Novo gasto`, `Agenda` e `Finanças`), que abrem `index.html?v=...` ou `index.html?qa=...` (tratados no final de [`js/main.js`](file:///c:/Users/vitor/Documents/MeuHub/js/main.js)).
 2. **[`sw.js`](file:///c:/Users/vitor/Documents/MeuHub/sw.js):**
-   - **Precache versionado (`CACHE = 'meuhub-v' + VER`):** armazena `index.html`, `css/style.css`, os 8 arquivos `js/*.js`, `fonts/outfit-*.woff2`, `manifest.webmanifest` e os ícones de `img/`.
+   - **Precache versionado (`CACHE = 'meuhub-v' + VER`):** armazena `index.html`, `css/style.css`, os 25 arquivos `js/*.js`, `fonts/outfit-*.woff2`, `manifest.webmanifest` e os ícones de `img/`.
    - **Bypass estrito de APIs dinâmicas:** requisições para `googleapis.com`, `gstatic.com`, `firebaseio.com`, `open-meteo.com` e `spotify.com` nunca são interceptadas pelo cache do Service Worker, evitando interferência na autenticação ou nos dados em tempo real.
    - **Cache-first para a casca + fallback de navegação:** permite abrir o app instantaneamente mesmo em modo avião.
 3. **Sincronização da barra de status (`theme-color`):** [`applyTheme()`](file:///c:/Users/vitor/Documents/MeuHub/js/core.js) atualiza dinamicamente `<meta name="theme-color">` com a cor `--bg` da paleta e do tema (claro/escuro) ativos.
