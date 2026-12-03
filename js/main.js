@@ -474,7 +474,7 @@ function positionAgendaWeek(previous){
 
 function renderKeepDraft(opts,submittedForm){
  const key=f=>{
-  const {shoppingForm,shoppingEdit,item,projectEdit,projectLink,projectReview}=f.dataset;
+  const {shoppingForm,shoppingEdit,item,projectEdit,projectLink,projectReview,rdQuote}=f.dataset;
   if(f.id==='ffin')return 'ffin:'+(f.dataset.txEditId||'');
   if(f.id)return 'id:'+f.id;
   if(shoppingForm)return 'shopping:'+shoppingForm;
@@ -482,6 +482,7 @@ function renderKeepDraft(opts,submittedForm){
   if(projectEdit)return 'project-edit:'+projectEdit;
   if(projectLink)return 'project-link:'+projectLink;
   if(projectReview)return 'project-review:'+projectReview;
+  if(rdQuote)return 'rd-quote:'+rdQuote;
   return '';
  };
  const editableFields=f=>[...f.elements].filter(x=>x.name&&!/^(checkbox|radio|file|submit|button)$/i.test(x.type||''));
