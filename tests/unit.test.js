@@ -104,7 +104,7 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, statementRowStatus, budgetDailyReference, wealthComposition, trackedWealth, installmentPreviewRows, finInit, applyRules, finArchiveYear, reserveRecordedContributions, FC, dictCat, dictSub, histCat, invInit, invHandleChange, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, statementRowStatus, budgetDailyReference, wealthComposition, trackedWealth, installmentPreviewRows, installmentInvoiceGroups, finInit, applyRules, finArchiveYear, reserveRecordedContributions, FC, dictCat, dictSub, histCat, invInit, invHandleChange, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
     ctx
   );
 }
@@ -140,6 +140,18 @@ test('finanças: prévia de parcelamento distingue data da compra e vencimento d
   assert.equal(rows[0].d,'2030-01-31');
   assert.equal(rows[0].payment,'2030-03-10');
   assert.equal(rows[1].payment,'2030-03-10');
+});
+
+test('finanças: simulação soma compromissos adicionais uma vez nos dois cenários', () => {
+  const F={acc:[{id:'a',ty:'cc',ini:1000}],tx:[{id:'x',k:'out',ac:'a',d:'2030-01-10',v:100}]};
+  const result=app.simulatePurchase(F,'a','2030-01-20',20000,1,0,'2030-01-01','',undefined,[{d:'2030-01-15',v:-50}]);
+  assert.equal(result.base,85000);assert.equal(result.scenario,65000);
+});
+
+test('finanças: parcelas na mesma fatura são agrupadas antes da comparação', () => {
+  const rows=app.installmentPreviewRows({v:'200',pc:'2',d:'2030-01-31'}, {ty:'card',close:28,due:10});
+  const groups=app.installmentInvoiceGroups(rows);
+  assert.equal(groups.length,1);assert.equal(groups[0].value,200);assert.equal(groups[0].closing,'2030-02-28');
 });
 
 test('finanças: mesclagem não combina a direção de uma operação com a conta de outra versão', () => {

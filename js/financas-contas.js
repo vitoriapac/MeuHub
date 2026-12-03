@@ -43,7 +43,7 @@ function statementBalancePanel(F,account){
  const comparison=valid?statementComparison(F,account,account.stmtDate,account.stmtFin):null;
  return `<details id="statement-${esc(account.id)}"><summary>Conferir saldo com extrato</summary>
  ${comparison?`<p>${datePt(account.stmtDate)} · Banco ${BRL(comparison.bank)} · MeuHub ${BRL(comparison.ledger)} · Diferença ${BRL(comparison.difference)}</p>
- ${comparison.difference?`<button class="pill" data-a="statement-review" data-id="${esc(account.id)}">Conferir lançamentos até essa data</button>
+ ${comparison.difference?`<button class="pill" data-a="statement-review" data-id="${esc(account.id)}">Conferir lançamentos deste mês até essa data</button>
  <form class="bar" data-statement-adjust="${esc(account.id)}"><label><input type="checkbox" name="confirm" required> Conferi o extrato e quero ajustar o saldo inicial em ${BRL(comparison.difference)}</label><input type="hidden" name="date" value="${esc(account.stmtDate)}"><input type="hidden" name="difference" value="${comparison.difference}"><button class="pill" data-statement-adjust-submit type="submit" data-id="${esc(account.id)}">Ajustar saldo inicial</button></form>`:'<p>Os saldos conferem.</p>'}`:
  valid?'<p>Restaure os anos arquivados que afetam a data antes de comparar.</p>':'<p>Informe o saldo final e a data de encerramento do extrato.</p>'}
  <form class="bar" data-statement-balance="${esc(account.id)}">

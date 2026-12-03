@@ -1,8 +1,9 @@
 function simulatedCardCycle(purchase,card){const date=new Date(purchase+'T12:00:00'),close=+card.close||28,due=+card.due||10;if(!Number.isInteger(close)||close<1||close>31||!Number.isInteger(due)||due<1||due>31)throw Error('Confira fechamento e vencimento do cartão');let y=date.getFullYear(),m=date.getMonth(),closing=ds(new Date(y,m,Math.min(close,dimOf(y,m))));if(purchase>closing){const next=new Date(y,m+1,1);y=next.getFullYear();m=next.getMonth();closing=ds(new Date(y,m,Math.min(close,dimOf(y,m))))}const dm=new Date(y,due>close?m:m+1,1),payment=ds(new Date(dm.getFullYear(),dm.getMonth(),Math.min(due,dimOf(dm.getFullYear(),dm.getMonth()))));return {closing,payment}}
-function simulatePurchase(fin,accountId,start,amount,parts,rate,asOf,cardId,until){
+function simulatePurchase(fin,accountId,start,amount,parts,rate,asOf,cardId,until,extraEvents=[]){
  const accounts=fin.acc||[],account=accounts.find(a=>a.id===accountId&&a.ty!=='card');if(!account||!Number.isSafeInteger(amount)||amount<=0||!Number.isInteger(parts)||parts<1||parts>48||!Number.isFinite(rate)||rate<0||rate>100||!/^\d{4}-\d{2}-\d{2}$/.test(start)||start<asOf||Number.isNaN(Date.parse(start+'T12:00:00'))||ds(new Date(start+'T12:00:00'))!==start)throw Error('Dados inválidos');
  const card=cardId?accounts.find(a=>a.id===cardId&&a.ty==='card'):null;if(cardId&&!card)throw Error('Cartão inválido');const total=Math.round(amount*Math.pow(1+rate/100,parts)),share=Math.floor(total/parts),schedule=Array.from({length:parts},(_,i)=>{const d=addM(start,i),cycle=card?simulatedCardCycle(d,card):null;return {purchase:d,closing:cycle&&cycle.closing,d:cycle?cycle.payment:d,value:i===parts-1?total-share*(parts-1):share}}),last=[schedule[schedule.length-1].d,until||asOf].sort().pop(),events=[];let opening=Math.round((+account.ini||0)*100);
  for(const tx of fin.tx||[]){const ac=accounts.some(a=>a.id===tx.ac)?tx.ac:accounts[0]?.id,v=Math.round((+tx.v||0)*100);let delta=0;if(tx.k==='in'&&ac===accountId)delta=v;if(tx.k==='out'&&ac===accountId)delta=-v;if(tx.k==='tr'){if(ac===accountId)delta-=v;if(tx.to===accountId)delta+=v}if(!delta)continue;if(tx.d<asOf)opening+=delta;else if(tx.d<=last)events.push({d:tx.d,delta})}
+ extraEvents.filter(e=>e.d>asOf&&e.d<=last&&Number.isFinite(e.v)).forEach(e=>events.push({d:e.d,delta:Math.round(e.v*100)}));
  schedule.forEach(p=>events.push({d:p.d,scenario:-p.value}));
  if(!Number.isSafeInteger(total))throw Error('Valor muito alto');const dates=[...new Set([asOf,last,...events.map(e=>e.d)])].sort();let base=opening,scenario=opening,minBase=opening,minScenario=opening;for(const d of dates){for(const e of events.filter(x=>x.d===d)){base+=e.delta||0;scenario+=(e.delta||0)+(e.scenario||0)}minBase=Math.min(minBase,base);minScenario=Math.min(minScenario,scenario)}return {total,base,scenario,minBase,minScenario,start:asOf,end:last,schedule};
 }
@@ -31,7 +32,7 @@ function purchaseAccountOptions(card){
 function simulationPanel(){
  const state=purchaseHypothesesState();
  return `<details class="panel"><summary>Simular compra</summary>
- <p class="empty">Projeção ilustrativa por conta, com lançamentos já cadastrados. Não inclui recorrências ainda não lançadas nem faturas futuras sem pagamento vinculado. Juros compostos incidem mensalmente sobre o total. Para cartão, a conta escolhida é usada somente nesta simulação: o cadastro não vincula uma conta ao cartão.</p>
+ <p class="empty">Projeção ilustrativa por conta, com lançamentos, recorrências e contas fixas vinculadas já cadastrados. Confira possíveis duplicatas entre contas fixas e lançamentos. Faturas sem pagamento agendado e contas sem vínculo ficam fora. Juros compostos incidem mensalmente sobre o total. Para cartão, a conta escolhida é usada somente nesta simulação: o cadastro não vincula uma conta ao cartão.</p>
  <form id="purchase-simulator" class="bar">
  <label class="lb capture-label">Conta<select class="in" name="account" required>${purchaseAccountOptions(false)}</select></label>
  <label class="lb capture-label">Forma de pagamento<select class="in" name="card">${purchaseAccountOptions(true)}</select></label>
@@ -78,8 +79,11 @@ function purchaseComparison(form){
 function renderPurchaseComparison(form){
  const out=form.parentElement.querySelector('[data-simulation-result]');
  try{
-  const {params,choice}=purchaseComparison(form);
-  const cash=simulatePurchase(S.fin,params.account,params.date,params.amount,1,0,T,'',choice.end);
+  const initial=purchaseComparison(form),params=initial.params,days=Math.round((new Date(initial.choice.end+'T12:00:00')-new Date(T+'T12:00:00'))/864e5);
+  if(days>1827)throw Error('O horizonte da simulação deve terminar em até cinco anos. Escolha uma data ou quantidade de parcelas menor.');
+  const flow=cashFlow({days,fac:params.account,vary:false}),extra=(flow?.evs||[]).filter(e=>e.source==='recurring'||e.source==='bill');
+  const choice=simulatePurchase(S.fin,params.account,params.date,params.amount,params.parts,params.rate,T,params.card,initial.choice.end,extra);
+  const cash=simulatePurchase(S.fin,params.account,params.date,params.amount,1,0,T,'',choice.end,extra);
   const summary=(title,r,card)=>`<section class="panel"><h3>${title}</h3>
   <p>Total da compra: ${BRL(r.total/100)}. Saldo final com compra: ${BRL(r.scenario/100)}. Menor saldo diário: ${BRL(r.minScenario/100)}. Impacto da compra no saldo final: ${BRL((r.scenario-r.base)/100)}.</p>
   ${card?`<details><summary>Parcelas</summary>${r.schedule.map(x=>`<p>${BRL(x.value/100)} vence ${fmt(x.d)} ${x.d.slice(0,4)} (fecha ${fmt(x.closing)})</p>`).join('')}</details>`:''}

@@ -80,12 +80,12 @@ function cashFlow(o){
  const F=finInit(),H=o.days,fac=o.fac||'',set=new Set(cashAccounts(F,fac).map(a=>a.id));
  if(!set.size)return null;
  let start=0;set.forEach(id=>{start+=bal(F.acc.find(x=>x.id===id))});
- const endD=ds(add(today,H)),evs=[],push=(d,t,v,k)=>{v=+v;if(v&&d>T&&d<=endD)evs.push({d,t,v,k})};
+ const endD=ds(add(today,H)),evs=[],push=(d,t,v,k,source='')=>{v=+v;if(v&&d>T&&d<=endD)evs.push({d,t,v,k,source})};
  F.tx.forEach(t=>{if(t.d<=T||t.d>endD)return;const v=cashDelta(t,set);if(v)push(t.d,t.t,v,v>0?'in':'out')});
  for(let i=0;i<=Math.ceil(H/28)+1;i++){
   const m0=new Date(today.getFullYear(),today.getMonth()+i,1),y=m0.getFullYear(),mo=m0.getMonth(),p=ds(m0).slice(0,7),N=dimOf(y,mo);
-  F.rec.forEach(r=>{const ac=r.ac||F.acc[0].id;if(!set.has(ac))return;const dd=Math.min(+r.day||1,N),d=ds(new Date(y,mo,dd)),id='r_'+r.id+'_'+p;if(d>T&&recurringAllowed(r,d)&&!F.tx.some(t=>t.id===id))push(d,r.t,r.k==='in'?r.v:-r.v,r.k==='in'?'in':'out')});
-  F.bills.forEach(b=>{if(fac&&b.ac!==fac)return;const d=ds(new Date(y,mo,Math.min(+b.day||1,N)));if(!billInRange(b,d)||(b.rec&&F.rec.some(r=>r.id===b.rec)))return;push(d,b.n,-b.v,'bill')})}
+  F.rec.forEach(r=>{const ac=r.ac||F.acc[0].id;if(!set.has(ac))return;const dd=Math.min(+r.day||1,N),d=ds(new Date(y,mo,dd)),id='r_'+r.id+'_'+p;if(d>T&&recurringAllowed(r,d)&&!F.tx.some(t=>t.id===id))push(d,r.t,r.k==='in'?r.v:-r.v,r.k==='in'?'in':'out','recurring')});
+  F.bills.forEach(b=>{if(fac&&b.ac!==fac)return;const d=ds(new Date(y,mo,Math.min(+b.day||1,N)));if(!billInRange(b,d)||(b.rec&&F.rec.some(r=>r.id===b.rec)))return;push(d,b.n,-b.v,'bill','bill')})}
  if(!fac)F.acc.filter(a=>a.ty==='card').forEach(a=>[-1,0,1,2,3].forEach(off=>{const iv=invoice(a,off);if(iv.due>T&&iv.due<=endD&&iv.left>0)push(iv.due,'Fatura '+a.n,-iv.left,'card')}));
  let vs=0;const from=ds(add(today,-60));F.tx.forEach(t=>{const a=F.acc.find(x=>x.id===accId(t));if(isExpense(t)&&!t.rc&&!t.pc&&a&&a.ty!=='card'&&t.d>from&&t.d<=T&&(!fac||accId(t)===fac))vs+=t.v});
  const avg=o.vary?vs/60:0,by={};evs.forEach(e=>(by[e.d]=by[e.d]||[]).push(e));

@@ -133,6 +133,35 @@ async function main() {
 
   const backupDecision = `(async()=>{const end=Date.now()+3000;let button;while(!(button=document.querySelector('[data-a=backup-apply]'))&&Date.now()<end)await new Promise(r=>setTimeout(r,25));if(!button)throw Error('Confirmação do backup ausente: '+document.querySelector('#bkmsg')?.textContent);button.click()})()`;
   const scenarios = [
+    ['Finanças: pendências e assinaturas cabem em 320 px', async () => {
+      await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:800,deviceScaleFactor:1,mobile:true});
+      try{const r=await ev(`(()=>{const a=S.fin.acc[0];a.stmtDate=T;a.stmtFin=100;S.fin.bills=[{id:'b',n:'Conta de despesas da casa',day:today.getDate(),v:20}];S.fin.rec=[{id:'s',k:'out',t:'Assinatura de música da família',v:30,cat:'Assinaturas',day:15,ac:a.id}];S.view='financas';S.ftab='geral';render();const overview=document.documentElement.scrollWidth<=innerWidth;S.ftab='contas';render();return {overview,accounts:document.documentElement.scrollWidth<=innerWidth,field:!!document.querySelector('[data-sub-review-date]')}})()`);assert.ok(r.overview&&r.accounts&&r.field)}finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
+    ['Finanças: simulação recusa horizonte distante e assinatura encerrada não alerta', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const a=S.fin.acc[0];S.fin.rec=[{id:'s',k:'out',t:'Antiga',v:30,cat:'Assinaturas',day:15,ac:a.id,end:'2000-01-01',reviewDate:'2000-01-01'}];S.view='financas';S.ftab='analise';render();const f=document.querySelector('#purchase-simulator');f.elements.amount.value='100';f.elements.date.value='9999-01-01';renderPurchaseComparison(f);return {message:document.querySelector('[data-simulation-result]').textContent,alert:attention().some(x=>x.id==='s'&&x.k==='sub')}})()`);
+      assert.match(r.message,/horizonte/i);assert.strictEqual(r.alert,false);
+    }],
+    ['Finanças: assinatura permite agendar revisão e preserva backup', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{S.fin.rec=[{id:'s',k:'out',t:'Música',v:30,cat:'Assinaturas',day:15,ac:S.fin.acc[0].id}];S.view='financas';S.ftab='contas';render();const input=document.querySelector('[data-sub-review-date="s"]');input.value=T;input.dispatchEvent(new Event('change',{bubbles:true}));return {date:S.fin.rec[0].reviewDate,valid:validBackup(pick()),alert:attention().some(x=>x.id==='s'&&x.k==='sub')}})()`);
+      assert.ok(r.date&&r.valid&&r.alert);
+    }],
+    ['Finanças: simulação usa recorrência futura sem duplicar lançamento gerado', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const a=S.fin.acc[0],future=add(today,40),day=future.getDate(),m=ds(future).slice(0,7),d=ds(future);a.ini=1000;S.fin.rec=[{id:'r1',k:'out',t:'Mensalidade',v:50,day,ac:a.id}];S.fin.tx=[{id:'r_r1_'+m,k:'out',t:'Mensalidade',v:50,d,ac:a.id}];const flow=cashFlow({days:45,fac:a.id,vary:false});return {duplicates:flow.evs.filter(e=>e.d===d&&e.t==='Mensalidade').length,extra:flow.evs.filter(e=>e.d===d&&e.source==='recurring').length}})()`);
+      assert.strictEqual(r.duplicates,1);assert.strictEqual(r.extra,0);
+    }],
+    ['Finanças: conferência de extrato mostra diferença atual e permite voltar', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const a=S.fin.acc[0];a.ini=100;a.stmtDate=T;a.stmtFin=90;S.fin.tx=[{id:'x',k:'out',t:'Compra',v:10,d:T,ac:a.id}];openStatementReview(a.id);const panel=document.querySelector('[data-finance-review-session]');const summary=panel?.textContent||'';panel?.querySelector('[data-statement-back]')?.click();return {summary,open:document.getElementById('statement-'+a.id)?.open}})()`);
+      assert.match(r.summary,/Diferença atual/);assert.ok(r.open);
+    }],
+    ['Finanças: pendências e retorno à comparação de saldo', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const a=S.fin.acc[0];a.ini=100;a.stmtDate=T;a.stmtFin=90;S.fin.bills=[{id:'sem-conta',n:'Aluguel',day:today.getDate(),v:20}];S.view='financas';S.ftab='geral';render();const panel=document.querySelector('[data-finance-issues]');const has=!!panel&&panel.textContent.includes('Aluguel')&&panel.textContent.includes('Diferença');panel.querySelector('[data-statement-issue]').click();const open=document.getElementById('statement-'+a.id)?.open;return {has,open,tab:S.ftab}})()`);
+      assert.ok(r.has&&r.open);assert.strictEqual(r.tab,'contas');
+    }],
     ['importação: filtro da prévia não altera as linhas selecionadas', async () => {
       await fresh();await login('A');
       const r=await ev(`(()=>{S.fin.tx=[{id:'old',k:'out',t:'Café',v:10,d:T,ac:'main'}];IMP={name:'teste.csv',hdr:true,inv:false,ac:'main',df:'dmy',map:{d:0,t:1,v:2},rows:[['data','descrição','valor'],[T,'Café','-10'],[T,'Salário','100']]};S.view='financas';S.fvw='mes';S.ftab='regras';render();const before=impRows().rows.filter(statementImports).length,filter=document.querySelector('[data-imp-filter]');filter.value='duplicate';filter.dispatchEvent(new Event('change',{bubbles:true}));return {before,after:impRows().rows.filter(statementImports).length,visible:document.querySelector('#fin-import').textContent.includes('Café'),selected:document.querySelector('[data-imp-filter]').value}})()`);
