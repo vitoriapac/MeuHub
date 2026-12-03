@@ -133,6 +133,11 @@ async function main() {
 
   const backupDecision = `(async()=>{const end=Date.now()+3000;let button;while(!(button=document.querySelector('[data-a=backup-apply]'))&&Date.now()<end)await new Promise(r=>setTimeout(r,25));if(!button)throw Error('Confirmação do backup ausente: '+document.querySelector('#bkmsg')?.textContent);button.click()})()`;
   const scenarios = [
+    ['importação: filtro da prévia não altera as linhas selecionadas', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{S.fin.tx=[{id:'old',k:'out',t:'Café',v:10,d:T,ac:'main'}];IMP={name:'teste.csv',hdr:true,inv:false,ac:'main',df:'dmy',map:{d:0,t:1,v:2},rows:[['data','descrição','valor'],[T,'Café','-10'],[T,'Salário','100']]};S.view='financas';S.fvw='mes';S.ftab='regras';render();const before=impRows().rows.filter(statementImports).length,filter=document.querySelector('[data-imp-filter]');filter.value='duplicate';filter.dispatchEvent(new Event('change',{bubbles:true}));return {before,after:impRows().rows.filter(statementImports).length,visible:document.querySelector('#fin-import').textContent.includes('Café'),selected:document.querySelector('[data-imp-filter]').value}})()`);
+      assert.strictEqual(r.before,r.after);assert.ok(r.visible);assert.strictEqual(r.selected,'duplicate');
+    }],
     ['distribuição semanal respeita janelas, capacidade, prazos e blocos da agenda', async () => {
       await fresh();await login('A');
       const result=await ev(`(()=>{

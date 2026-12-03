@@ -112,10 +112,11 @@ function budgetSplit(month){
  for(const row of monthlyCommitments(month.f))if(row.cat)scheduled[row.cat]=r2((scheduled[row.cat]||0)+row.v);
  return {actual,scheduled};
 }
+function budgetDailyReference(limit,spent,scheduled,days){return days>0?r2(Math.max(0,limit-spent-scheduled)/days):null}
 function gauge(c,spent,lim,exp,scheduled=0){
  const p=lim?spent/lim:0,col=p>=1?'var(--neg)':p>exp+.0001?'var(--yellow)':'var(--green)',ex=Math.min(1,Math.max(0,exp)),cx=Math.cos(Math.PI*ex),sx=Math.sin(Math.PI*ex);
- const remaining=r2(lim-spent),projected=r2(remaining-scheduled),st=p>1?'Limite excedido':p===1?'Limite atingido':p>exp?'Acima do ritmo':'Dentro do ritmo';
- return `<div><svg viewBox="0 0 100 60" style="width:100%;max-width:190px" role="img" aria-label="${esc(c)}: ${Math.round(p*100)}% do orçamento"><path d="M10 50A40 40 0 0 1 90 50" pathLength="100" fill="none" stroke="var(--panel)" stroke-width="9"/><path d="M10 50A40 40 0 0 1 90 50" pathLength="100" fill="none" stroke="${col}" stroke-width="9" stroke-dasharray="${Math.min(1,p)*100} 100"/><line x1="${50-33*cx}" y1="${50-33*sx}" x2="${50-47*cx}" y2="${50-47*sx}" stroke="var(--ink)" stroke-width="2"/><text x="50" y="49" text-anchor="middle" style="font-size:14px;font-weight:600;fill:var(--ink)">${Math.round(p*100)}%</text></svg><strong>${esc(c)}</strong><small style="display:block;color:var(--mute)">${BRL(spent)} gastos de ${BRL(lim)}</small><small class="${remaining<0?'neg':'pos'}">${remaining<0?'Excedeu em':'Restam'} ${BRL(Math.abs(remaining))}</small><small style="display:block;color:var(--mute)">ritmo esperado: ${BRL(lim*exp)}</small><small style="display:block">Agendado: ${BRL(scheduled)}</small><small class="${projected<0?'neg':'pos'}">${projected<0?'Excesso previsto:':'Restaria:'} ${BRL(Math.abs(projected))}</small><span class="chip ${p>=1?'c-p':p>exp?'c-y':'c-g'}" style="margin:var(--space-1) 0 0">${st}</span><button class="x" data-a="delbud" data-id="${esc(c)}" aria-label="Remover orçamento">×</button></div>`}
+ const remaining=r2(lim-spent),projected=r2(remaining-scheduled),st=p>1?'Limite excedido':p===1?'Limite atingido':p>exp?'Acima do ritmo':'Dentro do ritmo',days=dimOf(today.getFullYear(),today.getMonth())-today.getDate()+1,daily=S.fmo===0?budgetDailyReference(lim,spent,scheduled,days):null;
+ return `<div><svg viewBox="0 0 100 60" style="width:100%;max-width:190px" role="img" aria-label="${esc(c)}: ${Math.round(p*100)}% do orçamento"><path d="M10 50A40 40 0 0 1 90 50" pathLength="100" fill="none" stroke="var(--panel)" stroke-width="9"/><path d="M10 50A40 40 0 0 1 90 50" pathLength="100" fill="none" stroke="${col}" stroke-width="9" stroke-dasharray="${Math.min(1,p)*100} 100"/><line x1="${50-33*cx}" y1="${50-33*sx}" x2="${50-47*cx}" y2="${50-47*sx}" stroke="var(--ink)" stroke-width="2"/><text x="50" y="49" text-anchor="middle" style="font-size:14px;font-weight:600;fill:var(--ink)">${Math.round(p*100)}%</text></svg><strong>${esc(c)}</strong><small style="display:block;color:var(--mute)">${BRL(spent)} gastos de ${BRL(lim)}</small><small class="${remaining<0?'neg':'pos'}">${remaining<0?'Excedeu em':'Restam'} ${BRL(Math.abs(remaining))}</small><small style="display:block;color:var(--mute)">ritmo esperado: ${BRL(lim*exp)}</small><small style="display:block">Agendado: ${BRL(scheduled)}</small><small class="${projected<0?'neg':'pos'}">${projected<0?'Excesso previsto:':'Restaria:'} ${BRL(Math.abs(projected))}</small>${daily!==null?`<small style="display:block">Referência para os ${days} dias restantes: ${BRL(daily)}/dia, após agendados. Gastos podem variar.</small>`:``}<span class="chip ${p>=1?'c-p':p>exp?'c-y':'c-g'}" style="margin:var(--space-1) 0 0">${st}</span><button class="x" data-a="delbud" data-id="${esc(c)}" aria-label="Remover orçamento">×</button></div>`}
 const catOpts=sel=>`<option value="">Categoria automática</option>${FC.map(c=>`<option ${sel===c?'selected':''}>${c}</option>`).join('')}`;
 const accOpts=sel=>S.fin.acc.map(a=>`<option value="${a.id}" ${sel===a.id?'selected':''}>${esc(a.n)}</option>`).join('');
 function financeTemplates(){
@@ -287,6 +288,11 @@ function trackedWealth(F,until=T){
  const assets=until===T&&inv?inv.assets.filter(a=>!accounts.has(a.accountId)).reduce((total,a)=>total+invValBrl(a,invUsd(inv)),0):0;
  return r2(cash+aporte-resgate+rendimento+assets);
 }
+function wealthComposition(F){
+ const amount=type=>{const items=F.acc.filter(a=>(a.ty==='card')===type),ids=new Set(items.map(a=>a.id));return r2((items.reduce((n,a)=>n+centsOf(a.ini),0)+F.tx.reduce((n,t)=>t.d<=T?n+centsOf(cashDelta(t,ids)):n,0))/100)};
+ const ids=new Set(F.acc.map(a=>a.id)),positions=investmentRows(F).filter(t=>isInvestment(t)&&!t.investAccount&&!t.investCovered&&t.d<=T),totals=investmentTotals(positions),inv=F.inv;
+ return {accounts:amount(false),cards:amount(true),positions:r2(totals.aporte-totals.resgate+totals.rendimento),assets:r2(inv?inv.assets.filter(a=>!ids.has(a.accountId)).reduce((n,a)=>n+invValBrl(a,invUsd(inv)),0):0)};
+}
 function wealthPanel(F){
  const periods=[],lastArchived=Math.max(0,...F.archives.map(a=>+a.year||0));
  if(F.tx.some(t=>t.d<T)){
@@ -296,8 +302,10 @@ function wealthPanel(F){
    if(end>=first&&+end.slice(0,4)>lastArchived)periods.push(end);
   }
  }
+ const parts=wealthComposition(F);
  return `<section class="panel wide"><h2>Patrimônio registrado</h2><strong>${BRL(trackedWealth(F))}</strong>
  <p class="empty">Hoje · saldos das contas e dos cartões, posições externas registradas e ativos da carteira com cotação cadastrada. Vincule à conta de investimento os ativos que já fazem parte do saldo dela.</p>
+ <details><summary>Como o patrimônio é composto</summary><p>Contas: ${BRL(parts.accounts)} · Cartões: ${BRL(parts.cards)} · Posições externas: ${BRL(parts.positions)} · Ativos fora das contas: ${BRL(parts.assets)}.</p><p>A reserva registrada dentro das contas já está incluída nos saldos. Ativos vinculados a uma conta cadastrada não são somados novamente.</p></details>
  ${periods.length?`<details><summary>Evolução dos saldos e posições registradas</summary><p class="empty">Histórico parcial. As cotações atuais da carteira entram somente no total de hoje.</p>
  ${periods.map(d=>`<div class="item"><span class="t">${datePt(d)}</span><strong>${BRL(trackedWealth(F,d))}</strong></div>`).join('')}</details>`:'<p class="empty">Sem cobertura suficiente para exibir os meses anteriores.</p>'}</section>`;
 }
@@ -458,6 +466,7 @@ document.addEventListener('change',async e=>{
   const fl=i.files[0],buf=await fl.arrayBuffer();let txt;try{txt=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(x){txt=new TextDecoder('windows-1252').decode(buf)}
   if(prepCSV(txt,fl.name))render();
   e.target.value='';return}
+ if(i.hasAttribute('data-imp-filter')&&IMP){IMP.rowFilter=i.value;render();return}
  if(i.dataset.impReview&&IMP){
   const review=(IMP.review=IMP.review||{});
   if(i.value)review[i.dataset.impReview]=i.value;
@@ -486,7 +495,7 @@ document.addEventListener('change',async e=>{
  if(i.name==='k'&&i.form?.id==='ffin')syncTransactionFormKind(i.form);
  if(i.name==='ty'&&i.form&&i.form.id==='facc')i.form.classList.toggle('facard',i.value==='card');
 });
-document.addEventListener('input',e=>{const i=e.target;if(i.form?.dataset.partAdjust||i.form?.dataset.partRefund)previewPart(i.form);if(i.form?.dataset.recSchedule)previewRecurring(i.form);if(i.form?.id==='fin-installment'&&['v','pc','d'].includes(i.name))previewInstallment(i.form);if(i&&i.id==='fq'){FQ=i.value;TXBULKDEL=false;const el=$('#txlist');if(el)el.innerHTML=txListHtml(monthTransactions(ds(financeMonthDate()).slice(0,7)))}if(i&&i.name==='v'&&i.form&&i.form.id==='fbud'){const el=i.form.querySelector('[data-budget-preview]'),v=num(i.value);if(el)el.textContent=i.value.trim()?(Number.isFinite(v)&&v>0?'Valor interpretado: '+BRL(v):'Informe um valor maior que zero.'):''}if(i&&i.form&&i.form.dataset.accEdit&&['close','due'].includes(i.name))accountImpact(i.form)});
+document.addEventListener('input',e=>{const i=e.target;if(i.form?.dataset.partAdjust||i.form?.dataset.partRefund)previewPart(i.form);if(i.form?.dataset.recSchedule)previewRecurring(i.form);if(i.form?.id==='fin-installment'&&['v','pc','d','ac','cat'].includes(i.name))previewInstallment(i.form);if(i&&i.id==='fq'){FQ=i.value;TXBULKDEL=false;const el=$('#txlist');if(el)el.innerHTML=txListHtml(monthTransactions(ds(financeMonthDate()).slice(0,7)))}if(i&&i.name==='v'&&i.form&&i.form.id==='fbud'){const el=i.form.querySelector('[data-budget-preview]'),v=num(i.value);if(el)el.textContent=i.value.trim()?(Number.isFinite(v)&&v>0?'Valor interpretado: '+BRL(v):'Informe um valor maior que zero.'):''}if(i&&i.form&&i.form.dataset.accEdit&&['close','due'].includes(i.name))accountImpact(i.form)});
 
 /* ===== Integração das finanças com o resto do painel ===== */
 function projData(){

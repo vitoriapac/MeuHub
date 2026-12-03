@@ -71,8 +71,10 @@ function installmentPlan(v){
  if(!Number.isSafeInteger(cents)||!Number.isInteger(count)||count<2||count>48||cents<count||!v.d)return [];
  return installmentSchedule(v.d,cents,count);
 }
+function installmentPreviewRows(values,account){return installmentPlan(values).map(row=>({...row,payment:account?.ty==='card'?simulatedCardCycle(row.d,account).payment:''}))}
 function previewInstallment(form){
- const v=Object.fromEntries(new FormData(form)),rows=installmentPlan(v),output=form.querySelector('output');
- output.innerHTML=rows.length?`<strong>Prévia das parcelas</strong><ol>${rows.map(row=>`<li>${datePt(row.d)} · ${BRL(row.v)}</li>`).join('')}</ol>`:v.v?'Confira o total, a data e a quantidade de parcelas.':'';
+ const v=Object.fromEntries(new FormData(form)),account=finInit().acc.find(a=>a.id===v.ac),rows=installmentPreviewRows(v,account),output=form.querySelector('output');
+ const budgetRows=rows.map(row=>({purchase:row.d,value:Math.round(row.v*100)}));
+ output.innerHTML=rows.length?`<strong>Prévia das parcelas</strong><ol>${rows.map(row=>`<li>${datePt(row.d)} · ${BRL(row.v)}${row.payment?' · fatura vence em '+datePt(row.payment):''}</li>`).join('')}</ol>${simulationBudget(v.cat,budgetRows)}<small>Os valores e limites são referências com base nos registros atuais.</small>`:v.v?'Confira o total, a data e a quantidade de parcelas.':'';
 }
 function installmentsPanel(){const F=finInit(),tx=F.tx.filter(t=>t.k==='out'&&t.pc&&t.d>T&&(!S.fac||accId(t)===S.fac)),groups={},months={};tx.forEach(t=>{(groups[t.pc.g]=groups[t.pc.g]||[]).push(t);const m=t.d.slice(0,7);months[m]=(months[m]||0)+t.v});const total=tx.reduce((s,t)=>s+t.v,0);return `<h2>Parcelas futuras</h2>${tx.length?`<p>Restam ${BRL(total)} em ${tx.length} parcelas agendadas.</p><details><summary>Ver por mês e compra</summary>${Object.keys(months).sort().map(m=>`<div class="item"><div class="t">${esc(m)}</div><strong>${BRL(months[m])}</strong></div>`).join('')}${Object.values(groups).map(g=>{g.sort((a,b)=>a.d.localeCompare(b.d));return `<div class="item"><div class="t">${esc(g[0].t)}<small>${g.length} parcelas restantes · última em ${fmt(g[g.length-1].d)}</small></div><strong>${BRL(g.reduce((s,t)=>s+t.v,0))}</strong></div>`}).join('')}</details>`:'<p class="empty">Nenhuma parcela futura agendada.</p>'}`}

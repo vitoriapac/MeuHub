@@ -231,9 +231,16 @@ function statementImports(row){
  if(choice==='reserve'&&investmentRows(finInit()).some(t=>hasStatementKey(t,row.statementKey)))return false;
  return !row.onlyAssociate&&(choice==='new'||choice==='reserve'||(!choice&&(!row.dup&&!row.hold||include)));
 }
+function statementRowStatus(row,state){
+ const choice=state.review?.[row.index],included=(state.include||[]).includes(row.index);
+ if(choice||included)return choice==='skip'?'resolved':'ready';
+ if(row.dup)return 'duplicate';
+ if(row.hold||row.onlyAssociate||row.uncertain)return 'decision';
+ return 'ready';
+}
 function impPanel(){
  if(!IMP)return `<p class="empty" style="padding:0 0 var(--space-2)">Importe o extrato do banco ou da fatura em CSV ou OFX. O hub reconhece cabeçalhos de resumo (como Mercado Pago), arquivos OFX e faturas de cartão, identifica colunas automaticamente e categoriza os lançamentos.</p><div class="bar"><label class="pill dark" style="cursor:pointer;display:inline-block">Escolher arquivo CSV ou OFX<input type="file" id="csvf" accept=".csv,.ofx,.txt,text/csv,application/x-ofx,text/plain" class="hide"></label></div><details style="margin-top:var(--space-2)"><summary class="pill" style="display:inline-block;cursor:pointer">Ou colar texto do extrato</summary><form id="fcsvpaste" style="margin-top:var(--space-2)"><label class="lb">Cole o conteúdo CSV ou OFX do extrato<textarea data-fin-private class="in ta" name="csv" rows="6" placeholder="INITIAL_BALANCE;CREDITS;DEBITS;FINAL_BALANCE&#10;..." required></textarea></label><div class="bar"><button class="pill dark">Carregar extrato</button></div></form></details>`;
- const I=IMP,F=finInit(),{rows,bad,resTotal,cardPayTotal,instCount,instRem}=impRows(),hd=I.hdr?I.rows[0]:I.rows[0].map((_,i)=>'Coluna '+(i+1)),toImp=rows.filter(statementImports),n=toImp.length,dups=rows.filter(r=>r.dup||r.matches.length||r.uncertain||I.review?.[r.index]),first=rows.slice(0,8),preview=[...new Set([...first,...dups])],rest=rows.filter(r=>!preview.includes(r));
+ const I=IMP,F=finInit(),{rows,bad,resTotal,cardPayTotal,instCount,instRem}=impRows(),hd=I.hdr?I.rows[0]:I.rows[0].map((_,i)=>'Coluna '+(i+1)),toImp=rows.filter(statementImports),n=toImp.length,filtered=I.rowFilter?rows.filter(r=>statementRowStatus(r,I)===I.rowFilter):rows,dups=filtered.filter(r=>r.dup||r.matches.length||r.uncertain||I.review?.[r.index]),first=filtered.slice(0,8),preview=[...new Set([...first,...dups])],rest=filtered.filter(r=>!preview.includes(r));
  const sel=(k,l,opt0)=>`<label class="lb" style="margin:0">${l}<select class="in" data-imp="${k}">${opt0?`<option value="-1" ${(I.map[k]==null||I.map[k]<0)?'selected':''}>${opt0}</option>`:''}${hd.map((h,i)=>`<option value="${i}" ${I.map[k]===i?'selected':''}>${esc(h||'Coluna '+(i+1))}</option>`).join('')}</select></label>`;
  const catSum={};toImp.forEach(r=>{const c=r.resTr?'Transferências':r.k==='in'?'Receitas':r.cat;(catSum[c]=catSum[c]||{n:0,v:0}).n++;catSum[c].v+=r.v});
  const catChips=Object.entries(catSum).sort((a,b)=>b[1].v-a[1].v).map(([c,x])=>`<span class="chip c-b">${esc(c)}: ${x.n} (${BRL(x.v)})</span>`).join('');
@@ -246,7 +253,8 @@ function impPanel(){
  const hasCats=!!Object.keys(I.cats||{}).length,showCardOpt=!!(I.isCard||(accObj&&accObj.ty==='card')||cardPayTotal>0);
  return `<p style="margin:0 0 var(--space-2)"><strong>${esc(I.name)}</strong> <span class="empty" style="padding:0">(${I.rows.length-(I.hdr?1:0)} linhas)</span></p><p>Conta de destino: <strong>${esc(accObj?.n||'Escolha uma conta')}</strong>.</p>${metaBox}
  ${catChips?`<div class="bar" style="margin:0 0 var(--space-2)">${catChips}</div>`:''}
- ${preview.map(rowHtml).join('')||'<p class="empty">Nenhuma linha válida com estas colunas. Ajuste o mapeamento ou o formato da data.</p>'}
+ <label class="lb">Filtrar prévia<select class="in" data-imp-filter>${[['','Todas'],['decision','Precisam de decisão'],['duplicate','Possíveis duplicatas'],['ready','Prontas ou associadas'],['resolved','Ignoradas']].map(([key,label])=>`<option value="${key}" ${I.rowFilter===key?'selected':''}>${label} (${key?rows.filter(r=>statementRowStatus(r,I)===key).length:rows.length})</option>`).join('')}</select></label><p class="empty">O filtro altera apenas a visualização; a confirmação considera todas as linhas.</p>
+ ${preview.map(rowHtml).join('')||(rows.length?'<p class="empty">Nenhuma linha neste filtro.</p>':'<p class="empty">Nenhuma linha válida com estas colunas. Ajuste o mapeamento ou o formato da data.</p>')}
  ${rest.length?`<details data-imp-rest style="margin:var(--space-2) 0"><summary class="pill" style="display:inline-block;cursor:pointer">Ver os demais ${rest.length} lançamentos da prévia</summary><div style="margin-top:var(--space-2)">${rest.slice(0,200).map(rowHtml).join('')}${rest.length>200?`<p class="empty">Mostrando os primeiros 200 dos ${rest.length} lançamentos restantes.</p>`:''}</div></details>`:''}
  <details id="statement-options"><summary>Opções da importação</summary>
  <div class="bar" style="align-items:flex-end">${sel('d','Coluna da data')}${sel('t','Coluna da descrição')}${sel('v','Coluna do valor')}${sel('ref','Coluna do ID (opcional)','Nenhuma')}<label class="lb" style="margin:0">Conta de destino<select class="in" data-imp="ac">${accOpts(I.ac)}</select></label><label class="lb" style="margin:0">Formato da data<select class="in" data-imp="df"><option value="dmy" ${I.df==='dmy'?'selected':''}>dia/mês/ano</option><option value="mdy" ${I.df==='mdy'?'selected':''}>mês/dia/ano</option></select></label></div>

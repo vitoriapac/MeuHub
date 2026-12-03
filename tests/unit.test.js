@@ -104,12 +104,43 @@ function createAppSandbox() {
     vm.runInContext(code, ctx, { filename: file });
   }
   return vm.runInContext(
-    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, finInit, applyRules, finArchiveYear, reserveRecordedContributions, FC, dictCat, dictSub, histCat, invInit, invHandleChange, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
+    '({ S, SY, save, saveSY, localStorage, esc, ds, fmt, withTimeout, taskPaused, taskWaiting, taskReady, taskDependencyStatus, taskDependencyReviewVersion, readTaskDependencies: (...args) => readTaskDependencies(...args), waitingTasks, goalTracks, storageSummary, saveUI, gzipStr, ungzipStr, gzipBin, ungzipVal, idbKey, diaArchiveYear, SK, DOMS, chunks, merge3, conflictTarget, conflictStore, norm, num, simulatedCardCycle, simulatePurchase, parseFinNL, parseNL, parseCSV, parseOFX, statementRowStatus, budgetDailyReference, wealthComposition, trackedWealth, installmentPreviewRows, finInit, applyRules, finArchiveYear, reserveRecordedContributions, FC, dictCat, dictSub, histCat, invInit, invHandleChange, invUsd, invUnitBrl, invValBrl, invParseSheetId, invExtractSheetPrices, monthlyReviewData: (...args) => monthlyReviewData(...args), habitCalendar: (...args) => habitCalendar(...args), habitSetRule: (...args) => habitSetRule(...args), habitPlanPause: (...args) => habitPlanPause(...args), habitStopPause: (...args) => habitStopPause(...args), habitWeekProgress: (...args) => habitWeekProgress(...args), habitDayStreak: (...args) => habitDayStreak(...args), habitWeekStreak: (...args) => habitWeekStreak(...args), habitChangesValid: (...args) => habitChangesValid(...args) })',
     ctx
   );
 }
 
 const app = createAppSandbox();
+
+test('finanças: filtro da importação distingue decisões, duplicatas e linhas prontas', () => {
+  assert.equal(app.statementRowStatus({dup:true, matches:[], index:1}, {}), 'duplicate');
+  assert.equal(app.statementRowStatus({hold:true, matches:[], index:2}, {}), 'decision');
+  assert.equal(app.statementRowStatus({hold:true, matches:[], index:2}, {review:{2:'new'}}), 'ready');
+  assert.equal(app.statementRowStatus({dup:false, matches:[], index:3}, {}), 'ready');
+});
+
+test('finanças: referência diária desconta o agendado e não inventa margem negativa', () => {
+  assert.equal(app.budgetDailyReference(1000, 400, 200, 10), 40);
+  assert.equal(app.budgetDailyReference(1000, 900, 200, 10), 0);
+  assert.equal(app.budgetDailyReference(1000, 400, 0, 0), null);
+});
+
+test('finanças: composição de patrimônio soma contas e cartões sem duplicar ativos vinculados', () => {
+  const a=createAppSandbox();
+  const F=a.finInit();
+  F.acc=[{id:'a',ty:'cc',ini:100},{id:'c',ty:'card',ini:0}];
+  F.tx=[{id:'1',k:'out',v:20,ac:'c',d:'2020-01-01'}];
+  const parts=a.wealthComposition(F);
+  assert.equal(parts.accounts,100);
+  assert.equal(parts.cards,-20);
+  assert.equal(parts.accounts+parts.cards+parts.positions+parts.assets,a.trackedWealth(F));
+});
+
+test('finanças: prévia de parcelamento distingue data da compra e vencimento da fatura', () => {
+  const rows=app.installmentPreviewRows({v:'200',pc:'2',d:'2030-01-31'}, {ty:'card',close:28,due:10});
+  assert.equal(rows[0].d,'2030-01-31');
+  assert.equal(rows[0].payment,'2030-03-10');
+  assert.equal(rows[1].payment,'2030-03-10');
+});
 
 test('finanças: mesclagem não combina a direção de uma operação com a conta de outra versão', () => {
   const original = { id: 'move', k: 'out', v: 100, ac: 'main', investOp: 'aporte', investGoal: 'reserve' };
