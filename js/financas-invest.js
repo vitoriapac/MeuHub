@@ -346,19 +346,13 @@ function invKpiPanel(inv,M){
  const invAccs=r2(finInit().acc.filter(a=>a.ty==='inv').reduce((s,a)=>s+bal(a),0));
  const upd=inv.cfg.updatedAt?'Última atualização: '+new Date(inv.cfg.updatedAt).toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'}):'Cotações salvas localmente';
  return `<div class="panel wide" data-inv-kpis>
-  <div class="top" style="margin:0 0 var(--space-2)">
-   <h2 style="margin:0">Carteira de Investimentos</h2>
-   <div class="bar" style="margin:0">
-    <button type="button" class="pill dark" data-a="inv-refresh" ${INV_BUSY?'disabled':''}>${INV_BUSY?'Atualizando cotações…':'Atualizar cotações agora'}</button>
-    ${!inv.assets.length?'<button type="button" class="pill" data-a="inv-preset">Carregar planilha Rumo aos 100k</button>':''}
-   </div>
-  </div>
+  <div class="top" style="margin:0 0 var(--space-2)"><h2 style="margin:0">Carteira de Investimentos</h2></div>
   <p class="empty" style="padding:0 0 var(--space-2)">${esc(upd)} · Dólar: <strong>${BRL(M.usd)}</strong>${invAccs?' · Contas de investimento: <strong>'+BRL(invAccs)+'</strong>':''}${INV_ERR?' · <span class="neg">'+esc(INV_ERR)+'</span>':''}</p>
-  <div class="rv4">
-   <div class="stat c-b"><span>Saldo Bruto Atual</span><strong>${BRL(M.gross)}</strong><small>Total investido: ${BRL(M.cost)}</small></div>
-   <div class="stat ${M.capGain<0?'c-p':'c-g'}"><span>Ganho de Capital</span><strong>${M.capGain>=0?'+ ':'− '}${BRL(Math.abs(M.capGain))}</strong><small>Variação: ${invFmtPct(M.capPct)} · Perf. total: ${invFmtPct(M.perfPct)}</small></div>
-   <div class="stat c-y"><span>Total de Proventos</span><strong>${BRL(M.divTotal)}</strong><small>${curDiv?`${curDiv.ym}: ${BRL(curDiv.v)} (${invFmtPct(curYield)})${cov?' · '+invFmtPct(cov)+' dos gastos':''}`:'Sem proventos registrados'}</small></div>
-   <div class="stat c-p"><span>Caixa / Div · Aporte do mês</span><strong>${BRL(M.cash)}</strong><small>Aporte: ${BRL(M.aporte)} (${invFmtUsd(M.usd>0?M.aporte/M.usd:0)})</small></div>
+  <div class="rv4 inv-kpis">
+   <div class="stat inv-kpi-main"><span>Saldo Bruto Atual</span><strong>${BRL(M.gross)}</strong><small>Total investido: ${BRL(M.cost)}</small></div>
+   <div class="stat"><span>Ganho de Capital</span><strong>${M.capGain>=0?'+ ':'− '}${BRL(Math.abs(M.capGain))}</strong><small>Variação: ${invFmtPct(M.capPct)} · Perf. total: ${invFmtPct(M.perfPct)}</small></div>
+   <div class="stat"><span>Total de Proventos</span><strong>${BRL(M.divTotal)}</strong><small>${curDiv?`${curDiv.ym}: ${BRL(curDiv.v)} (${invFmtPct(curYield)})${cov?' · '+invFmtPct(cov)+' dos gastos':''}`:'Sem proventos registrados'}</small></div>
+   <div class="stat"><span>Caixa / Div · Aporte do mês</span><strong>${BRL(M.cash)}</strong><small>Aporte: ${BRL(M.aporte)} (${invFmtUsd(M.usd>0?M.aporte/M.usd:0)})</small></div>
   </div>
  </div>`;
 }
@@ -405,7 +399,7 @@ function invAssetsPanel(inv,M){
   }).join('');
   return `<h3 class="gh">${esc(c.n)} · ${BRL(c.val)}${c.cAporte?` · Aporte sugerido: <strong>${BRL(c.cAporte)}</strong>`:''}</h3><div style="overflow-x:auto"><table class="yt"><thead><tr><th scope="col">Ativo</th><th scope="col">Cotação</th><th scope="col">Qtd</th><th scope="col">Investido</th><th scope="col">% Atual</th><th scope="col">% Alvo</th><th scope="col">Dif.</th><th scope="col">Ação</th><th scope="col">Comprar</th><th scope="col">Opções</th></tr></thead><tbody>${rows}</tbody></table></div>`;
  }).join('');
- return `<div class="panel wide"><div class="top"><h2>Posição por ativo</h2><button class="pill" data-a="fin-config-open" data-id="fin-asset-form">Cadastrar ativo</button></div>${fltBar}${sections||'<p class="empty">Nenhum ativo cadastrado. Use Cadastrar ativo ou carregue a planilha Rumo aos 100k.</p>'}</div>`;
+ return `<div class="panel wide"><div class="top"><h2>Posição por ativo</h2><button class="pill${inv.assets.length?'':' dark'}" data-a="fin-config-open" data-id="fin-asset-form">Cadastrar ativo</button></div>${inv.assets.length?fltBar:''}${sections||'<p class="empty">Nenhum ativo cadastrado. Cadastre um ativo ou carregue a planilha nas configurações da carteira.</p>'}</div>`;
 }
 function invProventosPanel(inv){
  const sorted=[...inv.divs].sort((a,b)=>a.ym.localeCompare(b.ym));
@@ -468,6 +462,7 @@ function invToolsPanel(inv,M){
   ${simRes}
  </div>
  <div class="panel wide" id="fin-invest-settings"><h2>Configurações da carteira e cotações</h2>
+  <div class="bar"><button type="button" class="pill" data-a="inv-refresh" ${INV_BUSY?'disabled':''}>${INV_BUSY?'Atualizando cotações…':'Atualizar cotações agora'}</button></div>
   ${invSettingsFields(inv,M)}<details id="fin-invest-theses"><summary>Teses por classe</summary>${theses}</details>
   <p class="empty" style="padding:0 0 var(--space-2)">As cotações de Ações, FIIs e ETFs são sincronizadas diretamente das fórmulas GOOGLEFINANCE da sua Planilha Google + Dólar ao vivo (AwesomeAPI). Para tickers fora da planilha, informe um token gratuito da Brapi (opcional).</p>
   <div class="bar"><label class="lb grow" style="margin:0">ID ou Link da Planilha Google<input class="in" data-inv-cfg="sheetId" value="${esc(inv.cfg.sheetId||'')}" placeholder="URL ou ID da planilha pública"></label><label class="lb" style="margin:0">Token Brapi (opcional)<input class="in" data-inv-cfg="brapiToken" value="${esc(inv.cfg.brapiToken||'')}" placeholder="Token brapi.dev" style="width:180px"></label><button type="button" class="pill" data-a="inv-preset">Carregar / restaurar planilha Rumo aos 100k</button></div>
@@ -476,7 +471,8 @@ function invToolsPanel(inv,M){
 function invPanel(){
  const F=finInit(),inv=invInit(F),M=invCompute(inv);
  const registration=`<details class="panel wide" id="fin-asset-form"><summary>Cadastrar ativo</summary>${invAssetForm(inv)}</details>`;
- return invKpiPanel(inv,M)+invAssetsPanel(inv,M)+invMacroPanel(inv,M)+invProventosPanel(inv)+invMilestonesPanel(inv)+registration+invToolsPanel(inv,M);
+ const analysis=invMacroPanel(inv,M)+invProventosPanel(inv)+invMilestonesPanel(inv);
+ return invKpiPanel(inv,M)+invAssetsPanel(inv,M)+registration+(inv.assets.length?analysis:`<details class="panel wide inv-empty-analysis"><summary>Análises e planejamento da carteira</summary><div class="cards">${analysis}</div></details>`)+invToolsPanel(inv,M);
 }
 function invHandleChange(i){
  const d=i.dataset;if(!d)return 0;

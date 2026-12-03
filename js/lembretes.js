@@ -17,7 +17,7 @@ function attention(){
 const attRow=x=>`<div class="item"><span class="chip c-${x.u===0?'p':x.u===1?'y':'b'}">${{tk:'Tarefa',card:'Fatura',bill:'Conta',hb:'Hábitos',sal:'Saldo',conflict:'Agenda',sub:'Assinatura'}[x.k]}</span><div class="t">${esc(x.t)}<small class="${x.u===0?'late':''}">${esc(x.s)}</small></div>${((x.k==='tk'||x.k==='conflict'||x.k==='bill'||x.k==='sub')&&x.id)||(x.k==='sal'&&x.t!=='Dívidas a receber há mais de 30 dias')?`<button class="pill" data-a="att-open" data-id="${esc(x.id)}" data-kind="${x.k}" data-day="${esc(x.d||'')}">Abrir</button>${x.dismissKey?`<button class="pill" data-a="att-dismiss" data-key="${esc(x.dismissKey)}" aria-label="Ocultar ${esc(x.t)} até amanhã">Ocultar até amanhã</button>`:''}`:x.card?`<button class="pill" data-a="payfat" data-id="${x.card.id}" data-o="${x.card.o}">Pagar</button>`:`<button class="pill" data-v="${x.v}">Abrir</button>`}</div>`;
 function attBox(){
  if(S.onb||!remCfg().on)return '';const L=attention(),finance=shoppingReviewGroups().length;if(!L.length&&!finance)return '';
- return `<div class="panel" id="attb" role="region" aria-label="Precisa de atenção"><h2>Precisa de atenção</h2>${L.slice(0,4).map(attRow).join('')}${finance?'<button class="pill" data-v="avisos">Conferir possíveis compras duplicadas</button>':''}${L.length>4?`<button class="pill" data-v="avisos">Ver todos (${L.length})</button>`:''}</div>`}
+ return `<div class="panel" id="attb" role="region" aria-label="Precisa de atenção"><h2>Precisa de atenção</h2>${L.slice(0,4).map(attRow).join('')}${finance?'<button class="pill" data-v="avisos">Conferir possíveis compras duplicadas</button>':''}${L.length>4?`<button class="pill" data-v="avisos">Ver todos (${L.length})</button>`:''}<div id="daily-summary" aria-label="Resumo do dia" hidden></div></div>`}
 function shoppingReviewGroups(){
  const groups=new Map();
  for(const t of finInit().tx){
@@ -71,7 +71,7 @@ function refreshDailySummary(){
  const R=remCfg();let dismissed=false;
  try{dismissed=localStorage.getItem(digestDismissKey())===T}catch(e){}
  const items=R.on&&nowH()>=R.hh&&!dismissed?attention():[];
- const html=items.length?`<h2>Resumo do dia</h2><p>${esc(dailyDigestText(items))}.</p><div class="actions">${S.view==='hoje'?'<button class="pill" data-v="avisos">Ver lembretes</button>':''}<button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar</button></div>`:'';
+ const html=items.length?(S.view==='hoje'&&box.closest('#attb')?'<div class="actions"><button class="pill" data-v="avisos">Ver lembretes</button><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar resumo</button></div>':`<h2>Resumo do dia</h2><p>${esc(dailyDigestText(items))}.</p><div class="actions"><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar</button></div>`):'';
  if(box.dataset.sig!==html){box.innerHTML=html;box.dataset.sig=html}
  box.hidden=!html;
 }

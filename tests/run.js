@@ -1086,7 +1086,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         const result=await ev(`(()=>{
           document.documentElement.style.fontSize='200%';S.view='notas';noteReset();
           S.notes=[{id:'a',t:'Arquivo de pesquisa',b:'Conteúdo original',c:'p',f:'Casa',g:'familia',archived:true},{id:'b',t:'Arquivo vizinho',b:'Outro texto',c:'g',f:'Casa',g:'trabalho',archived:true}];
-          render({save:false});$('[data-note-filters]').open=true;
+          render({save:false});$('[data-note-filters]').open=true;$('#note-favorite-queries').open=true;
           function change(id,value){const field=$(id);field.value=value;field.dispatchEvent(new Event('change',{bubbles:true}))}
           change('#note-type','note');change('#note-status','archived');$('[data-a=nf][data-id=Casa]').click();$('[data-a=ng][data-id=familia]').click();
           $('#note-search').value='pesquisa';$('#note-search').dispatchEvent(new Event('input',{bubbles:true}));
@@ -1445,7 +1445,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       const r=await ev(`(()=>{
         const before=(a,b)=>!!($(a).compareDocumentPosition($(b))&Node.DOCUMENT_POSITION_FOLLOWING);
         finInit();S.view='financas';S.ftab='inv';render();
-        const investments=before('#finvdiv','#fin-asset-form')&&before('#fin-asset-form','#fin-invest-settings');
+        const investments=before('[data-inv-kpis]','#fin-asset-form')&&before('#fin-asset-form','#finvdiv')&&before('#finvdiv','#fin-invest-settings');
         $('[data-a=fin-config-open][data-id=fin-asset-form]').click();
         const add=$('#fin-asset-form').open&&document.activeElement.name==='ticker',refresh=!!$('[data-a=inv-refresh]');
         S.ftab='analise';render();const analysis=!!$('#purchase-simulator')&&!$('[data-fin-tools]');
@@ -1712,6 +1712,25 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       assert.match(result.overview,/60,00.*sem conta vinculada/s);assert.match(result.budget,/100,00 gastos.*45,00.*55,00/s);
       assert.match(result.closing,/3 lançamentos a conferir.*1 grupo.*30,00/s);assert.deepEqual(result.rows.sort(),['a','b','r']);
     }],
+    ['Notas: filtros ativos e leitura completa permanecem acessíveis', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{noteReset();S.notes=[{id:'long',t:'Nota',b:'<p>'+('Texto longo '.repeat(50))+'FIM DA NOTA</p>',f:'Casa',g:'',c:'p',pin:true,revisit:true}];S.view='notas';NTYPE='note';S.nf='Casa';render();const summary=$('[data-note-filters] summary').textContent,card=$('[data-lid="nt:long"]'),full=card.querySelector('[data-note-full]');const flags=card.querySelector('[data-note-flags]')?.textContent||'';return {summary,closed:!!full&&!full.open,content:full?.textContent.includes('FIM DA NOTA'),flags}})()`);assert.match(r.summary,/2 ativos/);assert.ok(r.closed&&r.content);assert.match(r.flags,/Fixada/);assert.match(r.flags,/Revisitar/);
+    }],
+    ['Notas: limpar filtros preserva o texto da busca', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{noteReset();S.notes=[{id:'n',t:'Pesquisa',b:'',f:'Casa',c:'p'}];S.view='notas';NQ='Pesquisa';NTYPE='note';S.nf='Casa';render();document.querySelector('[data-a=note-filters-clear]').click();return {search:NQ,type:NTYPE,folder:S.nf,shown:!!document.querySelector('[data-lid="nt:n"]'),active:document.querySelector('[data-note-filters] summary').textContent}})()`);assert.deepEqual(r,{search:'Pesquisa',type:'',folder:'',shown:true,active:'Filtros'});
+    }],
+    ['Notas: consultas favoritas continuam acessíveis com coleção vazia', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{noteReset();S.view='notas';S.notes=[];localStorage.setItem(localDraftKey('favorite-queries','notas'),JSON.stringify([{id:'fav',name:'Minha consulta',filters:{search:'',type:'',status:'active',folder:'',tag:''}}]));render();const tools=document.querySelector('.note-query');return {visible:getComputedStyle(tools).display!=='none',favorite:!!document.querySelector('[data-a=favorite-query-apply]')}})()`);assert.deepEqual(r,{visible:true,favorite:true});
+    }],
+    ['Leituras: estante vazia orienta e detalhe acompanha a prateleira', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{S.view='leituras';S.reads=[];RD.tab='shelf';RD.selected='';render();const empty=!!document.querySelector('[data-shelf-empty] [data-a=rd-tab][data-id=collection]');S.reads=[{id:'reading',t:'Em leitura',k:'livro',st:'a'}];render();const inProgress=!!document.querySelector('[data-shelf-empty] [data-a=rd-tab][data-id=collection]');S.reads=[{id:'book',t:'Livro',k:'livro',st:'f',df:T},{id:'film',t:'Filme',k:'filme',st:'f',df:T}];render();document.querySelector('[data-a=rd-open][data-id=book]').click();const book=document.querySelector('.bookshelf'),detail=document.querySelector('#book-detail'),movies=document.querySelector('.movieshelf');return {empty,inProgress,afterBook:!!(book.compareDocumentPosition(detail)&Node.DOCUMENT_POSITION_FOLLOWING),beforeMovies:!!(detail.compareDocumentPosition(movies)&Node.DOCUMENT_POSITION_FOLLOWING)}})()`);assert.deepEqual(r,{empty:true,inProgress:true,afterBook:true,beforeMovies:true});
+    }],
+    ['Finanças: seletor móvel muda a seção e preserva a consulta', async () => {
+      await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:375,height:810,deviceScaleFactor:1,mobile:true});
+      try{const r=await ev(`(()=>{S.view='financas';S.ftab='lanc';render();const select=$('[data-fin-section]');if(!select)return null;select.value='contas';select.dispatchEvent(new Event('change',{bubbles:true}));return {tab:S.ftab,selected:$('[data-fin-section]')?.value,accounts:!!$('#fin-accounts'),overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth}})()`);assert.deepEqual(r,{tab:'contas',selected:'contas',accounts:true,overflow:0})}finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
+    ['Finanças: criar regra pelos grupos de condição e resultado', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{S.view='financas';S.ftab='regras';render();const f=$('#frule');f.elements.m.value='mercado';f.elements.cat.value='Alimentação';f.elements.sub.value='Compras';f.requestSubmit();const rule=finInit().rules.find(x=>x.m==='mercado');return {cat:rule?.cat,sub:rule?.sub,groups:[...$('#frule').querySelectorAll('legend')].map(x=>x.textContent)}})()`);assert.deepEqual(r,{cat:'Alimentação',sub:'Compras',groups:['Quando o lançamento…','Aplicar ao lançamento']});
+    }],
     ['F6 Finanças cabe nas larguras, temas e densidades e mantém a seção ativa visível', async () => {
       await fresh(); await login('A');
       const widths=[1440,320,375,430,860,1024,1280];
@@ -1728,7 +1747,8 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
               const check=tab=>{
                 const rail=$('#main .ftabs'),active=rail.querySelector('[aria-pressed=true]');
                 const frame=rail.getBoundingClientRect(),button=active.getBoundingClientRect();
-                if(button.left<frame.left-1||button.right>frame.right+1)bad.push(tab+' oculto');
+                const select=$('[data-fin-section]');
+                if(getComputedStyle(rail).display==='none'?(select.value!==tab||!select.getClientRects().length):(button.left<frame.left-1||button.right>frame.right+1))bad.push(tab+' oculto');
                 const overflow=document.documentElement.scrollWidth-document.documentElement.clientWidth;
                 if(overflow>1)bad.push(tab+' excede a página em '+overflow+' px');
               };
@@ -1769,8 +1789,8 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
           return FTABS.map(([tab])=>{
             $('.ftabs [data-id='+tab+']').click();
             const rail=$('.ftabs'),active=$('.ftabs [aria-pressed=true]');
-            const frame=rail.getBoundingClientRect(),button=active.getBoundingClientRect();
-            return {tab,hidden:button.left<frame.left-1||button.right>frame.right+1,
+            const frame=rail.getBoundingClientRect(),button=active.getBoundingClientRect(),select=$('[data-fin-section]');
+            return {tab,hidden:getComputedStyle(rail).display==='none'?select.value!==tab||!select.getClientRects().length:button.left<frame.left-1||button.right>frame.right+1,
               overflow:document.documentElement.scrollWidth-document.documentElement.clientWidth};
           }).filter(({hidden,overflow})=>hidden||overflow>1);
         })()`);
@@ -1814,9 +1834,9 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         assert.deepEqual(detail,{focus:'tx-detail-title',overflow:0,masked:'disc'});
         await ev(`$('.tx-detail [data-a=fcancel]').focus()`); await enter();
         assert.equal(await ev('document.activeElement.dataset.id'),'f6-0');
-        await ev(`document.documentElement.style.fontSize='';$('.ftabs [data-id=geral]').focus()`); await enter();
+        await ev(`(()=>{document.documentElement.style.fontSize='';const s=$('[data-fin-section]');s.value='geral';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
         assert.ok(await ev(`!!$('.finance-balance-main')&&!!$('.finance-dues')&&!!$('.finance-month-flow')`));
-        await ev(`$('.ftabs [data-id=lanc]').focus()`); await enter();
+        await ev(`(()=>{const s=$('[data-fin-section]');s.value='lanc';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
         await ev(`localStorage.setItem('__offline','1')`); await open();
         assert.ok(await ev(`S.view='financas'; render({save:false}); $('#gate').hidden&&S.ftab==='lanc'&&!!$('[data-tx-row=f6-0]')&&PRIV`));
         assert.match(await ev('synText()'),/sem conexão/);
@@ -2493,7 +2513,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
             }).map(m=>m[0])});
           const drawer=hidden.every(e=>!!$('#mobile-menu [data-v='+e.dataset.v+']:not([hidden])'));
           const overlay=$('#toast')?.classList.contains('on')&&$('#toast').textContent.includes('Resumo do dia');
-          S.view='hoje';render({save:false});const inline=$('#daily-summary')?.textContent.includes('1 tarefa vence hoje')&&!!$('#daily-summary [data-v=avisos]');
+          S.view='hoje';render({save:false});const inline=$('#attb')?!!$('#attb #daily-summary [data-v=avisos]')&&$('#attb').textContent.includes('Tarefa do dia'):$('#daily-summary')?.textContent.includes('1 tarefa vence hoje');
           $('[data-a=dismiss-digest]')?.click();const dismissed=$('#daily-summary')?.hidden;
           return {split,hidden:hidden.length,drawer,overlay:!!overlay,inline:!!inline,dismissed:!!dismissed};
         })()`);
@@ -2645,7 +2665,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       try {
         for(const width of [375,1280]){
           await b.send('Emulation.setDeviceMetricsOverride',{width,height:812,deviceScaleFactor:1,mobile:width<500});
-          const r=await ev(`(()=>{S.tasks=[{id:'grid',t:'Preparar',hd:T,done:false}];S.view='hoje';render();const item=document.querySelector('#main .item'),input=document.querySelector('#finbox input'),panel=document.querySelector('#main .panel');return {gap:getComputedStyle(item).gap,padding:getComputedStyle(panel).paddingTop,inputFont:getComputedStyle(input).fontSize,button:getComputedStyle(document.querySelector('#finbox button')).minHeight}})()`);
+          const r=await ev(`(()=>{S.tasks=[{id:'grid',t:'Preparar',hd:T,done:false}];S.view='hoje';render();const item=document.querySelector('#main .item'),input=document.querySelector('#finbox input'),panel=document.querySelector('#today-tasks');return {gap:getComputedStyle(item).gap,padding:getComputedStyle(panel).paddingTop,inputFont:getComputedStyle(input).fontSize,button:getComputedStyle(document.querySelector('#finbox button')).minHeight}})()`);
           assert.strictEqual(r.gap,'8px');assert.strictEqual(r.padding,'16px');assert.strictEqual(r.inputFont,'16px');assert.ok(parseFloat(r.button)>=44);
         }
       } finally {await b.send('Emulation.clearDeviceMetricsOverride')}
@@ -3933,7 +3953,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         await ev('S.view="financas";S.fvw="mes";render()');
         assert.strictEqual(await ev('getComputedStyle($("#mobile-bar")).position'), 'fixed', 'barra inferior deve ser fixa em 375 px');
         assert.ok(await ev('$("#q").getBoundingClientRect().width >= 200'), 'campo de busca deve ter pelo menos 200 px em 375 px');
-        assert.strictEqual(await ev('getComputedStyle($(".ftabs")).flexWrap'), 'nowrap', 'abas das Finanças devem rolar numa linha só no celular');
+        assert.ok(await ev('!!$(`[data-fin-section]`)?.getClientRects().length'), 'seletor de seções deve estar visível no celular');
       } finally {
         await b.send('Emulation.clearDeviceMetricsOverride');
       }

@@ -1044,6 +1044,7 @@ const CLICK_ACTIONS={
  tpl:(id)=>{const t=TPL.find(x=>x.k===id);if(t){const n=makeNote(S.nf||'');Object.assign(n,{t:t.t.replace('{d}',dlbl()),b:t.b,g:t.g,c:t.c})}},
  nf:(id)=>{S.nf=S.nf===id?'':id},
  ng:(id)=>{S.ng=S.ng===id?'':id},
+ 'note-filters-clear':()=>{NTYPE='';NSTATUS='active';S.nf='';S.ng='';PG.nt=30},
  tgnote:(id)=>{S.view='notas';S.nf='';S.ng=id},
  // Projetos, tarefas & metas
  'project-archive':(id)=>{const project=(S.projects||[]).find(x=>x.id===id);if(project){project.archived=!project.archived;auditLog(project.archived?'projectArchive':'projectRestore');toast(project.archived?'Projeto arquivado; itens vinculados permanecem ativos.':'Projeto restaurado.')}},
