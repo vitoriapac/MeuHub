@@ -13,7 +13,9 @@ function closingReview(month,tx){
  });
  const reserve=tx.filter(t=>isInvestment(t)||t.k==='out'&&t.cat==='Reserva');
  const link=t=>commitmentLink({id:t.id,action:'finance-review-open'},t.t);
- return `<section class="fin-month-check" aria-label="Revisão antes do fechamento"><h3>Antes de fechar o mês</h3>
+ const accounts=F.acc.filter(a=>a.ty!=='card'&&(!S.fac||a.id===S.fac));
+ return `<section class="fin-month-check" aria-label="Revisão antes do fechamento"><h3>Revisão do mês</h3><p class="empty">Confira os saldos, lançamentos, faturas e limites antes de decidir o destino da sobra. Você pode sair e voltar; nenhuma etapa altera valores automaticamente.</p>
+ <details><summary>1. Saldos das contas · ${accounts.length}</summary>${accounts.map(a=>{const c=a.stmtDate&&Number.isFinite(a.stmtFin)?statementComparison(F,a,a.stmtDate,a.stmtFin):null;return `<div class="item"><div class="t">${esc(a.n)}<small>${c?(c.difference?'Diferença em '+datePt(a.stmtDate)+': '+BRL(c.difference):'Saldo conferido em '+datePt(a.stmtDate)):a.stmtDate&&Number.isFinite(a.stmtFin)?'Referência de saldo indisponível: ano arquivado':'Sem referência de saldo bancário'}</small></div><button class="pill" data-a="statement-return" data-id="${esc(a.id)}">Conferir saldo</button></div>`}).join('')||'<p>Nenhuma conta com saldo cadastrada.</p>'}</details>
  <details id="closing-unchecked"><summary>${pending.length} lançamentos a conferir</summary>
  ${pending.slice(0,5).map(t=>`<div class="item"><div class="t">${datePt(t.d)} · ${BRL(t.v)}</div>${link(t)}</div>`).join('')}
  ${pending.length?`<button class="pill" data-a="closing-pending">Ver lançamentos não conferidos</button>`:'<p class="empty">Nenhuma pendência de conferência.</p>'}</details>

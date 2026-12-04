@@ -34,6 +34,27 @@ function variableRecurringHistory(rec,transactions,asOf,archives){
  const values=rows.map(t=>+t.v),first=+start.slice(0,4),last=+asOf.slice(0,4);
  return {start,end:asOf,rows:rows.slice(0,6),count:rows.length,months:new Set(rows.map(t=>t.d.slice(0,7))).size,min:values.length?values.reduce((a,b)=>Math.min(a,b),Infinity):null,max:values.length?values.reduce((a,b)=>Math.max(a,b),-Infinity):null,partial:(archives||[]).some(a=>+a.year>=first&&+a.year<=last)};
 }
+function recurringLinkCandidates(rec,transactions){
+ if(!rec?.id||!rec.t||!rec.ac)return [];
+ const name=norm(cleanDesc(rec.t));if(!name)return [];
+ return transactions.filter(t=>t.id&&!t.rc&&t.k===rec.k&&accId(t)===rec.ac&&norm(cleanDesc(t.t||''))===name&&t.d<=T).sort((a,b)=>b.d.localeCompare(a.d)||String(a.id).localeCompare(String(b.id))).slice(0,20);
+}
+function recurringLinkPanel(rec){
+ const rows=recurringLinkCandidates(rec,finInit().tx),owner=stateStorageOwner();
+ if(!rows.length||owner===null)return '';
+ return `<details class="fin-item-details"><summary>Possíveis lançamentos para vincular (${rows.length})</summary><p>Mesma descrição, tipo e conta. Confira data e valor; nenhuma associação é automática.</p><form data-rec-link="${esc(rec.id)}" data-owner="${esc(owner)}" data-signature="${esc(JSON.stringify([rec.t,rec.k,rec.ac]))}">${rows.map(t=>`<label class="item"><input type="checkbox" name="tx" value="${esc(t.id)}" data-signature="${esc(JSON.stringify([t.t,t.k,t.ac,t.d,t.v,t.rc||'']))}"><span data-priv-text>${esc(t.t)} · ${datePt(t.d)} · ${BRL(t.v)}</span></label>`).join('')}<button class="pill">Vincular selecionados</button></form></details>`;
+}
+document.addEventListener('submit',e=>{
+ const form=e.target;if(!form?.dataset?.recLink)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const F=finInit(),rec=F.rec.find(r=>r.id===form.dataset.recLink),owner=stateStorageOwner(),selected=[...form.querySelectorAll('input[name="tx"]:checked')],eligible=rec?recurringLinkCandidates(rec,F.tx):[];
+ if(!rec||owner===null||owner!==form.dataset.owner||JSON.stringify([rec.t,rec.k,rec.ac])!==form.dataset.signature||!selected.length||new Set(selected.map(x=>x.value)).size!==selected.length){toast('Confira a seleção e abra a recorrência novamente se os dados mudaram.');return}
+ const rows=selected.map(input=>({input,tx:eligible.find(t=>t.id===input.value)}));
+ if(rows.some(({input,tx})=>!tx||JSON.stringify([tx.t,tx.k,tx.ac,tx.d,tx.v,tx.rc||''])!==input.dataset.signature)){toast('Os lançamentos mudaram. Abra a recorrência novamente.');return}
+ rows.forEach(row=>{row.hadRc=Object.hasOwn(row.tx,'rc');row.previous=row.tx.rc;row.tx.rc=rec.id});
+ if(!save()){rows.forEach(row=>{if(row.hadRc)row.tx.rc=row.previous;else delete row.tx.rc});toast('Não foi possível salvar os vínculos.');return}
+ toast('Lançamentos vinculados à recorrência.');render({save:false});
+},true);
 function variableRecurringPanel(r){
  if(!r||r.k!=='out')return '';
  const F=finInit(),history=variableRecurringHistory(r,F.tx,T,F.archives),owner=stateStorageOwner();
@@ -52,7 +73,7 @@ document.addEventListener('submit',e=>{
 },true);
 function recurringControls(r){
  const next=nextRecurringDate(r);
- const review=variableRecurringPanel(r);
+ const review=variableRecurringPanel(r)+recurringLinkPanel(r);
  if(!next)return review;
  return review+`<details class="fin-item-details"><summary>Gerenciar recorrência</summary>
  <form class="bar" data-rec-schedule="${esc(r.id)}">

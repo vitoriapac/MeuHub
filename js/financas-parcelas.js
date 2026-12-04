@@ -3,6 +3,27 @@ function installmentSchedule(first,cents,count){
  return Array.from({length:count},(_,i)=>({d:addM(first,i),v:(i===count-1?cents-share*(count-1):share)/100}));
 }
 const editableInstallment=t=>t.d>T&&!t.checked&&!t.statementKey;
+// Projeção de integridade, ainda não integrada aos saldos ou à gravação.
+function advanceCanonical(value){
+ if(Array.isArray(value))return value.map(advanceCanonical);
+ if(value&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,advanceCanonical(value[k])]));
+ return value;
+}
+function advanceIntegrity(events,reversals,transactions,accounts,conflicts){
+ const operations=Array.isArray(events)?events.map(e=>e&&typeof e==='object'?e:{}):[],rev=Array.isArray(reversals)?reversals:[],revIds=new Map(),ids=new Map(),usage=new Map();
+ for(const r of rev)revIds.set(r?.id,(revIds.get(r?.id)||0)+1);
+ const undo=new Set(rev.filter(r=>typeof r?.id==='string'&&!!r.id&&revIds.get(r.id)===1&&typeof r.operation==='string'&&!!r.operation).map(r=>r.operation));
+ for(const e of operations)ids.set(e.id,(ids.get(e.id)||0)+1);
+ for(const e of operations){if(undo.has(e.id)&&ids.get(e.id)===1)continue;for(const id of new Set((Array.isArray(e.parts)?e.parts:[]).map(t=>t?.id).filter(Boolean)))usage.set(id,(usage.get(id)||0)+1)}
+ return operations.map(e=>{
+  if(undo.has(e.id)&&ids.get(e.id)===1)return {id:e.id,status:'reversed'};
+  const parts=Array.isArray(e.parts)?e.parts:[],partIds=parts.map(t=>t?.id),date=new Date(String(e.date)+'T12:00:00Z');
+  const valid=typeof e.id==='string'&&!!e.id&&ids.get(e.id)===1&&parts.length>0&&partIds.every(id=>typeof id==='string'&&!!id)&&new Set(partIds).size===parts.length&&Number.isSafeInteger(e.cents)&&e.cents>0&&/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')&&!Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===e.date&&(accounts||[]).filter(a=>a.id===e.account&&a.ty!=='card').length===1&&!rev.some(r=>r?.operation===e.id&&(!r.id||revIds.get(r.id)!==1));
+  const overlap=partIds.some(id=>usage.get(id)>1),changed=parts.some(snapshot=>{const current=(transactions||[]).filter(t=>t.id===snapshot.id);return current.length!==1||JSON.stringify(advanceCanonical(current[0]))!==JSON.stringify(advanceCanonical(snapshot))});
+  const disputed=(conflicts||[]).some(c=>Array.isArray(c.path)&&c.path[0]==='fin'&&(c.path.length===1||(c.path[1]==='tx'&&(c.path.length<3||partIds.includes(c.path[2]?.id)))||(c.path[1]==='acc'&&(c.path.length<3||c.path[2]?.id===e.account))));
+  return {id:e.id,status:valid&&!overlap&&!changed&&!disputed?'ready':'review'};
+ });
+}
 function simulateAdvanceInstallments(group,count,quote,date,accounts){
  const input=new Date(date+'T12:00:00Z');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||Number.isNaN(input.getTime())||input.toISOString().slice(0,10)!==date||date<T)throw Error('Escolha uma data válida a partir de hoje.');

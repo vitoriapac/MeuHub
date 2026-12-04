@@ -19,3 +19,14 @@ test('histórico registra a importação, resiste ao backup e falha de gravaçã
   assert.equal(result.status,0,result.stdout+'\n'+result.stderr);
  }finally{if(fs.existsSync(temporary))fs.unlinkSync(temporary)}
 });
+
+test('histórico remove apenas os lançamentos selecionados ainda intactos',()=>{
+ const temporary=path.join(__dirname,`_import_selection_${process.pid}.js`);
+ const runner=fs.readFileSync(path.join(__dirname,'run.js'),'utf8');
+ const scenario=`['seleção de importação isolada', async () => {
+  await fresh();await login('A');
+  const result=await ev(\`(()=>{const a=S.fin.acc[0];IMP={name:'exemplo.csv',hdr:true,inv:false,ac:a.id,df:'dmy',map:{d:0,t:1,v:2},rows:[['data','descrição','valor'],[T,'Mercado','-10'],[T,'Farmácia','-20']]};S.view='financas';S.ftab='regras';render();document.querySelector('[data-a=impgo]').click();const ids=S.fin.importHistory.at(-1).created.map(x=>x.id);const form=document.querySelector('[data-import-remove]');const inputs=form.querySelectorAll('[name=record]');inputs[1].checked=false;form.elements.confirm.checked=true;form.requestSubmit();return {ids,remaining:S.fin.tx.map(t=>t.id)}})()\`);
+  assert.deepEqual(result.remaining,[result.ids[1]]);
+ }],`;
+ try{fs.writeFileSync(temporary,runner.replace('  const scenarios = [','  const scenarios = [\n    '+scenario));const result=spawnSync(process.execPath,[temporary,'--filter=seleção de importação isolada'],{encoding:'utf8',timeout:30000});assert.equal(result.status,0,result.stdout+'\n'+result.stderr)}finally{if(fs.existsSync(temporary))fs.unlinkSync(temporary)}
+});

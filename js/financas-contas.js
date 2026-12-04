@@ -94,7 +94,7 @@ function accountRow(a,del){
  return `<div class="item account-row" data-lid="acc:${esc(a.id)}"><div class="t"><strong>${esc(a.n)}</strong>
  <small>${ACT[a.ty]||'Conta'}</small></div>
  <strong class="${balance<0?'neg':'pos'}">${BRL(balance)}</strong>
- <div class="account-controls">${statementBalancePanel(finInit(),a)}${accountEdit(a)}${del('delacc',a.id,'Excluir conta')}</div></div>`;
+ <div class="account-controls">${statementBalancePanel(finInit(),a)}${accountEdit(a)}<button class="pill tx-delete" data-a="delacc" data-id="${esc(a.id)}" aria-label="Excluir conta ${esc(a.n)}">Excluir conta</button></div></div>`;
 }
 function creditCardTile(a,del){
  const iv=invoice(a),used=Math.max(0,-bal(a)),limit=+a.lim||0;

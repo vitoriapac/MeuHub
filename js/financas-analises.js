@@ -22,6 +22,7 @@ function analysisCategories(){
  if(!count)return header+'<p class="empty">O mês selecionado ainda não começou. Consulte as movimentações agendadas no extrato ou em Projeções.</p>';
  const selection=rows.find(r=>r.c===ANALYSIS_CAT),positive=rows.filter(r=>r.v>0),R=69,C=2*Math.PI*R;
  const diff=analysisDifference(now.out,before.out),signed=rows.some(r=>r.v<0);
+ const drivers=rows.map(r=>({...r,delta:r2(r.v-r.p)})).filter(r=>r.delta!==0).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)||a.c.localeCompare(b.c)).slice(0,3);
  let start=0;
  const slices=positive.map(r=>{
   const i=rows.indexOf(r),len=r.v/now.out*C,offset=start;start+=len;
@@ -39,7 +40,8 @@ function analysisCategories(){
   <span class="analysis-dot" style="background:${PAL8[i%PAL8.length]}"></span>
   <span class="t">${esc(r.c)}<small>${analysisDifference(r.v,r.p)}</small></span><span class="analysis-value"><strong>${BRL(r.v)}</strong>${!signed&&now.out>0&&!PRIV?`<small>${Math.round(r.v/now.out*100)}% do total</small>`:''}</span></button>`).join('')}
  ${selection&&selection.v>0?`<button class="pill dark" data-a="analysis-extract" data-id="${esc(selection.c)}" data-cut="${cut}">Ver lançamentos de ${esc(selection.c)}</button>`:''}
- </div></div>`:'<p class="empty">Sem despesas nos dois períodos.</p>'}`;
+ </div></div>`:'<p class="empty">Sem despesas nos dois períodos.</p>'}
+ ${drivers.length?`<details><summary>O que mais mudou nas categorias</summary><p class="empty">Diferenças individuais podem se compensar.${S.fmo===0?' O mês está em andamento; a comparação usa os mesmos dias do mês anterior.':''}</p>${drivers.map(r=>`<div class="item"><div class="t">${esc(r.c)}<small>${analysisDifference(r.v,r.p)}</small></div>${r.v?`<button class="pill" data-a="analysis-extract" data-id="${esc(r.c)}" data-cut="${cut}">Ver lançamentos atuais</button>`:''}</div>`).join('')}</details>`:''}`;
 }
 function yoyPanel(){
  const F=finInit(),f=new Date(today.getFullYear(),today.getMonth()+S.fmo,1),Y=f.getFullYear(),m=f.getMonth(),part=S.fmo===0,dc=part?today.getDate():31,exp=(S.fyo||'out')==='out';

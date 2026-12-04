@@ -15,3 +15,7 @@ Na mesclagem atual de `fin.tx`, uma exclusão em um aparelho e uma edição da m
 5. Testar dois aparelhos offline com seleção igual e parcialmente sobreposta, edição ou exclusão concorrente de parcela, reversão concorrente, falha de gravação, reimportação idempotente, troca de conta, backup e restauração. Repetir cenários com cartão, fatura já paga ou agendada, conta corrente e valores com centavos. Resultado e conflitos devem convergir independentemente da ordem de reconexão.
 
 Esta proposta precisa de implementação e revisão conjunta dos cálculos e da sincronização; ainda não constitui um registro funcional de antecipação.
+
+## Base experimental
+
+`advanceIntegrity` em `js/financas-parcelas.js` compara cópias canônicas das parcelas, detecta sobreposição entre operações, contas e parcelas ausentes ou duplicadas e conflitos conhecidos da sincronização. Seus testes cobrem reversão e alterações concorrentes. É apenas uma base de cálculo: não persiste operações, não resolve conflitos de eventos ou reversões e não altera os saldos. Não deve ser usada para confirmar pagamentos até cumprir integralmente o contrato acima e testar a convergência entre aparelhos.

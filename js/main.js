@@ -832,6 +832,7 @@ const CLICK_EARLY={
   if(t){ANALYSIS_CUT='';if(b.dataset.keepFinScope===undefined)S.fac='';S.fcat='';S.fkd='';FQ='';FRECON='';FTAG='';S.view='financas';S.ftab='lanc';S.fvw='mes';S.fmo=(+t.d.slice(0,4)-today.getFullYear())*12+(+t.d.slice(5,7)-1-today.getMonth());Q='';$('#q').value='';FED=t.id;saveUI();render();$('#ffin')?.scrollIntoView({block:'center'})}
  },
  'finance-review-start':()=>{financeReviewStart(ds(financeMonthDate()).slice(0,7),S.fac||'');render()},
+ 'finance-import-history':()=>{S.view='financas';S.ftab='regras';saveUI();render();const panel=document.querySelector('[data-import-history]');if(panel){panel.open=true;panel.scrollIntoView({block:'start'})}},
  'finance-review-resume':()=>{const s=financeReviewState();if(s)writeLocalDraft(localDraftKey('finance-review'),{...s,paused:false});render()},
  'finance-review-check':(b,id)=>financeReviewStep(id,b.dataset.signature,true),
  'finance-review-skip':(b,id)=>financeReviewStep(id,'',false),

@@ -123,6 +123,12 @@ function incomeCyclePanel(F,a){
 let forecastReturnContext=null;
 function forecastReturnPanel(){return forecastReturnContext&&forecastReturnContext.uid===SY.uid?'<div class="wide"><button class="pill" data-forecast-return>Voltar à previsão</button></div>':''}
 document.addEventListener('click',e=>{const source=e.target.closest?.('[data-forecast-origin]');if(source)forecastReturnContext={uid:SY.uid,fmo:S.fmo,fac:S.fac,fvw:S.fvw};const back=e.target.closest?.('[data-forecast-return]');if(!back||!forecastReturnContext||forecastReturnContext.uid!==SY.uid)return;S.view='financas';S.ftab='geral';S.fmo=forecastReturnContext.fmo;S.fac=forecastReturnContext.fac;S.fvw=forecastReturnContext.fvw;forecastReturnContext=null;saveUI();render();document.querySelector('[data-forecast-panel]')?.scrollIntoView({block:'start'})});
+function forecastCoverage(bills,cards){
+ const missing=[];
+ if(bills)missing.push(`${bills} ${bills===1?'conta fixa sem vínculo':'contas fixas sem vínculo'}`);
+ if(cards)missing.push(`${cards} ${cards===1?'fatura sem pagamento agendado':'faturas sem pagamento agendado'}`);
+ return missing.length?`Fora da previsão: ${missing.join(' e ')}.`:'Nenhuma conta fixa sem vínculo ou fatura sem pagamento agendado foi identificada no período; gastos não cadastrados ficam de fora.';
+}
 function nextIncomePanel(){
  const F=finInit(),a=F.acc.find(x=>x.id===F.primary&&x.ty!=='card'),head='<div class="panel c2" data-forecast-panel><h2>Até o próximo recebimento</h2>';
  if(!a)return head+'<p>Escolha uma conta principal em Contas e recorrentes para ver a previsão.</p></div>';
@@ -137,7 +143,8 @@ function nextIncomePanel(){
  const minimum=Math.min(v-reserved,...c.pts.filter(p=>p.d<next.d).map(p=>p.v-reservedInAccounts(earmarked,p.d)));
  const spendable=Math.max(0,r2(minimum));
  const issues=unlinkedBills.map(b=>`<div class="item"><div class="t">${esc(b.n)}<small>Conta fixa sem vínculo</small></div><button class="pill" data-forecast-origin data-a="att-open" data-kind="bill" data-id="${esc(b.id)}">Vincular conta</button></div>`).join('')+cardIssues.map(({card,offset,iv})=>`<div class="item"><div class="t">${esc(card.n)}<small>Fatura em ${datePt(iv.due)} · ${BRL(iv.left)}</small></div><button class="pill" data-forecast-origin data-a="overview-card" data-id="${esc(card.id)}" data-o="${offset}">Conferir fatura</button></div>`).join('');
- const spending=unlinked||unplannedCards?`<p>Vincule as contas fixas e agende os pagamentos das faturas do período para calcular quanto está livre para gastar.</p>${issues}`:`<p><strong>${BRL(spendable)}</strong> livres para gastos até ${fmt(next.d)} em ${esc(a.n)}.${minimum<0?' Os compromissos previstos já superam o saldo disponível.':''}</p>`;
+ const coverage=forecastCoverage(unlinked,cardIssues.length);
+ const spending=unlinked||unplannedCards?`<p>${coverage} Vincule as contas fixas e agende os pagamentos das faturas do período para calcular quanto está livre para gastar.</p>${issues}`:`<p><strong>${BRL(spendable)}</strong> livres para gastos até ${fmt(next.d)} em ${esc(a.n)}.${minimum<0?' Os compromissos previstos já superam o saldo disponível.':''}</p><p class="empty">${coverage}</p>`;
  return head+spending+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão.</p>`:''}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)} · Reservado nessa conta: ${BRL(reserved)}.</p><p>O valor livre considera o menor saldo disponível até o recebimento para cobrir os compromissos que vencem antes.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p>${incomeCyclePanel(F,a)}</div>`}
 function monthCashPanel(f,account){
  const title='<h2>Fluxo de caixa do mês</h2>';

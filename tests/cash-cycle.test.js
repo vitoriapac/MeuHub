@@ -9,6 +9,11 @@ ctx.r2=n=>Math.round(n*100)/100;
 vm.createContext(ctx);
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/financas-fluxo.js'),'utf8'),ctx);
 
+test('cobertura informa contas e faturas fora da previsão',()=>{
+ assert.match(ctx.forecastCoverage(1,2),/1 conta fixa sem vínculo e 2 faturas sem pagamento agendado/);
+ assert.match(ctx.forecastCoverage(0,0),/gastos não cadastrados ficam de fora/);
+});
+
 test('ciclo inclui o primeiro dia, termina antes da segunda entrada e não conta eventos fora do intervalo',()=>{
  const flow={start:100,pts:[{d:'2030-01-01',v:100},{d:'2030-01-02',v:550},{d:'2030-01-03',v:500},{d:'2030-01-04',v:1500}],evs:[{d:'2030-01-02',v:500,t:'Salário'},{d:'2030-01-02',v:-50,t:'Conta'},{d:'2030-01-03',v:-50,t:'Mercado'},{d:'2030-01-04',v:1000,t:'Receita seguinte'}]};
  const result=ctx.incomeCycleSummary(flow,'2030-01-02','2030-01-04',120);

@@ -147,3 +147,7 @@ Do:
 - (+4 more)
 Map: fonts/
 Full: .impeccable/design-full.md (read a section when you need its detail)
+
+## Decisões de interface
+
+- 2026-12-04: em Finanças, os controles de mês compartilham uma linha em telas estreitas e o seletor de seção ocupa a largura disponível. Títulos de painéis usam texto de tamanho normal e as ações de exclusão no extrato e nas contas têm rótulos explícitos, para facilitar a leitura e o toque.

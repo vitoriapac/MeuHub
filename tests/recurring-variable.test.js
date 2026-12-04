@@ -24,3 +24,16 @@ test('atualizar previsão exige escolha vinculada, protege dados alterados e rev
  saved=true;F.tx[0].v=130;submit(event);assert.equal(F.rec[0].v,100);
  F.tx[0].v=120;submit(event);assert.equal(F.rec[0].v,120);assert.equal(F.bills[0].v,120);assert.equal(renders,1);
 });
+test('vínculo sugerido exige correspondência, revalida mudanças e reverte falha',()=>{
+ const handlers=[];let saved=false;
+ const F={rec:[{id:'r',t:'Internet',k:'out',ac:'a'}],tx:[{id:'t',t:'Internet',k:'out',ac:'a',d:'2026-12-01',v:90},{id:'other',t:'Internet',k:'out',ac:'b',d:'2026-12-01',v:90}]};
+ const c={document:{addEventListener(type,fn){if(type==='submit')handlers.push(fn)}},T:'2026-12-04',norm:s=>s.toLowerCase(),cleanDesc:s=>s,accId:t=>t.ac,finInit:()=>F,stateStorageOwner:()=> 'user',save:()=>saved,toast:()=>{},render:()=>{}};
+ vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/financas-recorrencias.js'),'utf8'),c);
+ assert.deepEqual(Array.from(c.recurringLinkCandidates(F.rec[0],F.tx),t=>t.id),['t']);
+ const input={value:'t',dataset:{signature:JSON.stringify(['Internet','out','a','2026-12-01',90,''])}};
+ const form={dataset:{recLink:'r',owner:'user',signature:JSON.stringify(['Internet','out','a'])},querySelectorAll:()=>[input]};
+ const event={target:form,preventDefault(){},stopImmediatePropagation(){}};
+ handlers[0](event);assert.equal(F.tx[0].rc,undefined);
+ saved=true;F.tx[0].v=91;handlers[0](event);assert.equal(F.tx[0].rc,undefined);
+ F.tx[0].v=90;handlers[0](event);assert.equal(F.tx[0].rc,'r');
+});

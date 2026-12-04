@@ -27,3 +27,18 @@ test('antecipação não inclui parcelas que vencem antes do pagamento',()=>{
  const result=simulate(rows,1,35,'2026-03-01',[{id:'a',ty:'cc',n:'Conta'}]);
  assert.equal(result.selected[0].id,'b');
 });
+
+test('integridade suspende operações sobrepostas, alteradas ou em conflito e reconhece reversão',()=>{
+ const c={document:{addEventListener(){}}};vm.createContext(c);vm.runInContext(fs.readFileSync(path.join(__dirname,'../js/financas-parcelas.js'),'utf8'),c);
+ const a={id:'a',v:100,pc:{g:'g',i:1}},b={id:'b',v:100,pc:{g:'g',i:2}},account=[{id:'bank',ty:'cc'}];
+ const first={id:'one',parts:[a,b],account:'bank',date:'2026-01-02',cents:18000},second={id:'two',parts:[b],account:'bank',date:'2026-01-02',cents:9000};
+ const status=(events,undo,rows,conflicts=[])=>Array.from(c.advanceIntegrity(events,undo,rows,account,conflicts),x=>x.status);
+ assert.deepEqual(status([first],[],[b,a]),['ready']);
+ assert.deepEqual(status([second,first],[],[a,b]),['review','review']);
+ assert.deepEqual(status([first,second],[{id:'undo',operation:'two'}],[a,b]),['ready','reversed']);
+ assert.deepEqual(status([first],[],[{...a,v:101},b]),['review']);
+ assert.deepEqual(status([first],[],[a,b],[{path:['fin','tx',{id:'a'},'v']}]),['review']);
+ assert.deepEqual(status([first],[],[a,b],[{path:['fin','tx',{id:'other'},'v']}]),['ready']);
+ assert.deepEqual(status([first],[{operation:'one'}],[a,b]),['review']);
+ assert.deepEqual(status([first],[],[a,b,a]),['review']);
+});

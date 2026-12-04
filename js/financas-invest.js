@@ -352,7 +352,7 @@ function invKpiPanel(inv,M){
    <div class="stat inv-kpi-main"><span>Saldo Bruto Atual</span><strong>${BRL(M.gross)}</strong><small>Total investido: ${BRL(M.cost)}</small></div>
    <div class="stat"><span>Ganho de Capital</span><strong>${M.capGain>=0?'+ ':'− '}${BRL(Math.abs(M.capGain))}</strong><small>Variação: ${invFmtPct(M.capPct)} · Perf. total: ${invFmtPct(M.perfPct)}</small></div>
    <div class="stat"><span>Total de Proventos</span><strong>${BRL(M.divTotal)}</strong><small>${curDiv?`${curDiv.ym}: ${BRL(curDiv.v)} (${invFmtPct(curYield)})${cov?' · '+invFmtPct(cov)+' dos gastos':''}`:'Sem proventos registrados'}</small></div>
-   <div class="stat"><span>Caixa / Div · Aporte do mês</span><strong>${BRL(M.cash)}</strong><small>Aporte: ${BRL(M.aporte)} (${invFmtUsd(M.usd>0?M.aporte/M.usd:0)})</small></div>
+   <div class="stat"><span>Caixa e dividendos</span><strong>${BRL(M.cash)}</strong><small>Aporte do mês: ${BRL(M.aporte)} (${invFmtUsd(M.usd>0?M.aporte/M.usd:0)})</small></div>
   </div>
  </div>`;
 }
