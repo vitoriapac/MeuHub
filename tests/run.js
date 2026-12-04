@@ -3822,7 +3822,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
     ['ajustes visuais mantêm acesso ao conteúdo principal nas quatro abas', async () => {
       await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
       try{const mobile=await ev(`(()=>{S.onb=false;S.view='hoje';render();const tasks=$('#today-tasks'),metrics=$('[data-today-metrics]');const metricsAfter=!!(tasks.compareDocumentPosition(metrics)&Node.DOCUMENT_POSITION_FOLLOWING);S.view='agenda';S.mode='week';render();const hint=$('[data-agenda-scroll-hint]'),rail=$('#agenda-week');const weekHint=!!hint&&getComputedStyle(hint).display!=='none'&&rail.children.length===7;S.view='notas';render();return {metricsAfter,weekHint,create:!!$('[data-a=addnote]'),search:!!$('#note-search'),filter:!!$('[data-note-filters]'),model:!!$('[data-note-more] [data-a=tpl]'),overflow:document.documentElement.scrollWidth>innerWidth}})()`);assert.ok(mobile.metricsAfter&&mobile.weekHint&&mobile.create&&mobile.search&&mobile.filter&&mobile.model&&!mobile.overflow,JSON.stringify(mobile));
-      await b.send('Emulation.setDeviceMetricsOverride',{width:1024,height:900,deviceScaleFactor:1,mobile:false});const mid=await ev(`(()=>{S.view='financas';S.ftab='lanc';S.fvw='mes';render();const rail=$('.ftabs'),field=$('#fsp [name=t]');return {wrap:getComputedStyle(rail).flexWrap,overflow:rail.scrollWidth>rail.clientWidth,label:field?.getAttribute('aria-label'),width:field?.getBoundingClientRect().width,pageOverflow:document.documentElement.scrollWidth>innerWidth}})()`);assert.equal(mid.wrap,'nowrap');assert.ok(mid.overflow&&mid.label&&mid.width>=200&&!mid.pageOverflow,JSON.stringify(mid));
+      await b.send('Emulation.setDeviceMetricsOverride',{width:1024,height:900,deviceScaleFactor:1,mobile:false});const mid=await ev(`(()=>{S.view='financas';S.ftab='lanc';S.fvw='mes';render();const picker=$('[data-fin-section]'),field=$('#fsp [name=t]');return {picker:!!picker&&getComputedStyle(picker).display!=='none'&&picker.value==='lanc',label:field?.getAttribute('aria-label'),width:field?.getBoundingClientRect().width,pageOverflow:document.documentElement.scrollWidth>innerWidth}})()`);assert.ok(mid.picker&&mid.label&&mid.width>=200&&!mid.pageOverflow,JSON.stringify(mid));
       }finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
     ['hierarquia de início, menu, tarefas e finanças preserva ações', async () => {
@@ -3873,7 +3873,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         const r=await ev(`(()=>{
           const dow=(today.getDay()+6)%7, date=ds(add(today,-dow+4));
           S.view='hoje';render({save:false});S.mode='week';S.wk=0;go('agenda');
-          const rail=()=>$('#agenda-week-heading').nextElementSibling;
+          const rail=()=>$('#agenda-week');
           const visible=d=>{const lane=rail().querySelector('[data-day="'+d+'"]')?.getBoundingClientRect(),box=rail().getBoundingClientRect();return !!lane&&Math.min(lane.right,box.right)-Math.max(lane.left,box.left)>=lane.width-1};
           const todayVisible=visible(T);
           $('[data-a="mode"][data-id="month"]').click();$('[data-a="pick"][data-id="'+date+'"]')?.click();$('[data-a="mode"][data-id="week"]').click();const dayVisible=visible(date);

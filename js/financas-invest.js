@@ -340,6 +340,7 @@ function invDonutSvg(clsRows,gross){
  return `<div class="dnw"><svg class="fs" viewBox="0 0 200 200" style="width:185px;flex:none" role="img" aria-label="Carteira por classe de ativo">${segs}<text x="100" y="94" text-anchor="middle" style="font-size:12px">Carteira</text><text x="100" y="114" text-anchor="middle" style="font-size:15px;font-weight:600;fill:var(--ink)">${BRL(gross)}</text></svg><div style="flex:1;min-width:170px">${active.map((r,i)=>`<div class="item" style="padding:var(--space-2);margin-bottom:var(--space-1)"><i style="width:12px;height:12px;border-radius:50%;background:${PAL8[i%8]};flex:none"></i><div class="t">${esc(r.n)}<small>Ideal: ${invFmtPct(r.tgtPct)}</small></div><strong>${invFmtPct(r.curPct)}</strong><strong>${BRL(r.val)}</strong></div>`).join('')}</div></div>`;
 }
 function invKpiPanel(inv,M){
+ if(!inv.assets.length&&!M.gross&&!M.cost&&!M.divTotal&&!M.cash)return '';
  const sortedDivs=[...inv.divs].sort((a,b)=>a.ym.localeCompare(b.ym));
  const curDiv=inv.divs.find(d=>d.ym===T.slice(0,7))||sortedDivs[sortedDivs.length-1]||null;
  const avgOut=avgOut3(),cov=avgOut>0&&curDiv?(curDiv.v/avgOut*100):0,curYield=M.gross>0&&curDiv?(curDiv.v/M.gross*100):0;
@@ -399,7 +400,7 @@ function invAssetsPanel(inv,M){
   }).join('');
   return `<h3 class="gh">${esc(c.n)} · ${BRL(c.val)}${c.cAporte?` · Aporte sugerido: <strong>${BRL(c.cAporte)}</strong>`:''}</h3><div style="overflow-x:auto"><table class="yt"><thead><tr><th scope="col">Ativo</th><th scope="col">Cotação</th><th scope="col">Qtd</th><th scope="col">Investido</th><th scope="col">% Atual</th><th scope="col">% Alvo</th><th scope="col">Dif.</th><th scope="col">Ação</th><th scope="col">Comprar</th><th scope="col">Opções</th></tr></thead><tbody>${rows}</tbody></table></div>`;
  }).join('');
- return `<div class="panel wide"><div class="top"><h2>Posição por ativo</h2><button class="pill${inv.assets.length?'':' dark'}" data-a="fin-config-open" data-id="fin-asset-form">Cadastrar ativo</button></div>${inv.assets.length?fltBar:''}${sections||'<p class="empty">Nenhum ativo cadastrado. Cadastre um ativo ou carregue a planilha nas configurações da carteira.</p>'}</div>`;
+ return `<div class="panel wide inv-assets" ${!inv.assets.length&&!M.gross&&!M.cost&&!M.divTotal&&!M.cash?'data-inv-kpis':''}><div class="top"><h2>${inv.assets.length?'Posição por ativo':'Comece sua carteira'}</h2><button class="pill${inv.assets.length?'':' dark'}" data-a="fin-config-open" data-id="fin-asset-form">Cadastrar ativo</button></div>${inv.assets.length?fltBar:''}${sections||(inv.assets.length?'<p class="empty">Nenhum ativo nesta seleção.</p>':'<p class="empty">Cadastre seu primeiro ativo para acompanhar sua posição, ou carregue a planilha nas configurações da carteira.</p>')}</div>`;
 }
 function invProventosPanel(inv){
  const sorted=[...inv.divs].sort((a,b)=>a.ym.localeCompare(b.ym));

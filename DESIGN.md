@@ -150,4 +150,8 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 
 ## Decisões de interface
 
+- 2026-12-04: no Início, a saudação deixa os detalhes para a área de atenção e indicadores sem histórico não desenham gráficos vazios. Na Agenda móvel, controles e orientação de rolagem ficam mais próximos da semana. A lista de tarefas usa moldura discreta; uma nota isolada ganha largura; e os metadados de lançamentos ficam mais compactos e legíveis.
+
+- 2026-12-04: em Hoje, os resumos vazios são compactos e os títulos distinguem prioridade e próximo compromisso das listas do dia; links em formato de botão seguem a aparência dos demais botões. Em Finanças, o seletor de seção também atende larguras intermediárias e uma carteira sem valores apresenta primeiro o cadastro de ativos. Textos secundários nas áreas revisadas ganham contraste no tema escuro.
+
 - 2026-12-04: em Finanças, os controles de mês compartilham uma linha em telas estreitas e o seletor de seção ocupa a largura disponível. Títulos de painéis usam texto de tamanho normal e as ações de exclusão no extrato e nas contas têm rótulos explícitos, para facilitar a leitura e o toque.

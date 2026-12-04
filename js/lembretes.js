@@ -72,7 +72,7 @@ function refreshDailySummary(){
  const R=remCfg();let dismissed=false;
  try{dismissed=localStorage.getItem(digestDismissKey())===T}catch(e){}
  const items=R.on&&nowH()>=R.hh&&!dismissed?attention():[];
- const html=items.length?(S.view==='hoje'&&box.closest('#attb')?'<div class="actions"><button class="pill" data-v="avisos">Ver lembretes</button><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar resumo</button></div>':`<h2>Resumo do dia</h2><p>${esc(dailyDigestText(items))}.</p><div class="actions"><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar</button></div>`):'';
+ const html=items.length?(box.closest('#attb')?'<div class="actions"><button class="pill" data-v="avisos">Ver lembretes</button><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar resumo</button></div>':`<h2>Resumo do dia</h2><p>${esc(dailyDigestText(items))}.</p><div class="actions"><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar</button></div>`):'';
  if(box.dataset.sig!==html){box.innerHTML=html;box.dataset.sig=html}
  box.hidden=!html;
 }
