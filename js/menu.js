@@ -88,7 +88,7 @@ function renderMenu(){
  const nv=$('#nv');if(nv&&nv.dataset.sig!==html){nv.innerHTML=html;nv.dataset.sig=html}
  const button=k=>`<button class="nav${S.view===k?' on':''}" data-v="${k}"${S.view===k?' aria-current="page"':''}>${navContent(k)}</button>`;
  const mb=$('#mobile-bar'),barHtml=m.groups.flatMap(g=>g.items).filter(k=>bar.has(k)&&!hid.has(k)).map(button).join('')+`<button class="nav more" data-a="more" aria-haspopup="dialog" aria-controls="mobile-menu">${navSymbol('apps')}<span>Mais</span></button>`;
- if(mb&&mb.dataset.sig!==barHtml){mb.innerHTML=barHtml;mb.dataset.sig=barHtml}
+ if(mb&&mb.dataset.sig!==barHtml){mb.innerHTML=barHtml;mb.dataset.sig=barHtml}mobileSyncMark();
  const content=$('#mobile-menu-content'),mobileHtml=m.groups.map(g=>{const items=g.items.filter(k=>!hid.has(k));return items.length?`<section><h3>${esc(g.n)}</h3><div class="mobile-menu-items">${items.map(button).join('')}</div></section>`:''}).join('')+`<section><h3>Preferências</h3><button class="nav" data-a="mobile-theme">${navSymbol('moon')}<span>Tema</span></button><p class="empty" id="mobile-sync"></p></section>`;
  if(content&&content.dataset.sig!==mobileHtml){content.innerHTML=mobileHtml;content.dataset.sig=mobileHtml}
  observeMobileNav();fitMobileNav();

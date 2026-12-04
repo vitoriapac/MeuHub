@@ -25,18 +25,20 @@ saveSY(hadLegacyBase);
 if(SY.hasBase&&!SY.last)setTimeout(()=>{syncBaseLoad()},0);
 let DBr=null,metaRef=null,P='',DEAD=false,pushing=false,again=false,ST=0,ARM=null,chain=Promise.resolve();
 let SYS={s:'local',d:'',at:''};
-function synText(){return {local:'Somente neste aparelho'+(SYS.d?' ('+SYS.d+')':''),sync:'Sincronizando…',ok:'Sincronizado'+(SYS.at?' às '+SYS.at:''),err:'Falha ao sincronizar'+(SYS.d?' ('+SYS.d+')':'')+'. Tentando de novo.'}[SYS.s]}
-function setSt(s,d){
+function synText(){const status={local:'Somente neste aparelho'+(SYS.d?' ('+SYS.d+')':''),pending:'Alterações pendentes de sincronização',sync:'Sincronizando…',ok:'Sincronizado'+(SYS.at?' às '+SYS.at:''),err:'Falha ao sincronizar'+(SYS.d?' ('+SYS.d+')':'')+'. Tentando de novo.'}[SYS.s];return status+((SY.conflicts||[]).length?' · Alterações para conferir':'')}
+function mobileSyncMark(){const b=document.querySelector('#mobile-bar [data-a="more"]');if(!b)return;b.dataset.syncPending=String(SYS.s==='pending');b.setAttribute('aria-label','Mais opções · '+synText());b.title=synText()}
+function setSt(s,d,refresh=false){
  SYS.s=s;SYS.d=d||'';
- if(s==='ok'){SYS.at=nowH();SY.lastAt=new Date().toISOString();saveSY()}
+ if(s==='ok'&&!refresh){SYS.at=nowH();SY.lastAt=new Date().toISOString();saveSY()}
  const a=$('#syn'),p=$('#synp'),ma=$('#mobile-sync-alert');
- if(a){a.dataset.st=s;a.innerHTML='<b>'+({local:'☁',sync:'↻',ok:'☁',err:'⚠'}[s])+'</b>'+esc(synText().split('.')[0])}
+ if(a){a.dataset.st=(SY.conflicts||[]).length&&s!=='err'?'err':s;a.innerHTML='<b>'+({local:'☁',pending:'↻',sync:'↻',ok:'☁',err:'⚠'}[s])+'</b>'+esc(synText())}
  if(p)p.textContent=synText();
  if(ma){
-  const show=s==='err'||(s==='local'&&FB.err&&!!SY.uid);
+  const show=s==='err'||(SY.conflicts||[]).length>0||(s==='local'&&FB.err&&!!SY.uid);
   ma.hidden=!show;
-  ma.innerHTML=show?`<span>${esc(synText())}</span><button class="pill" data-v="backup">Abrir Backup</button>`:'';
+  ma.innerHTML=show?`<span>${esc(synText())}</span>${s==='pending'&&!(SY.conflicts||[]).length?'':'<button class="pill" data-v="backup">Abrir Backup</button>'}`:'';
  }
+ mobileSyncMark();
  const summary=document.querySelector('[data-safety-summary]');if(summary)summary.querySelector('p').innerHTML=safetyText();
 }
 const syncPanel=()=>{
@@ -116,6 +118,12 @@ function mergeHabitChanges(base,local,remote){
 }
 function merge3(b,l,r,conflicts,path=[]){
  if(jeq(l,r))return l;if(jeq(b,l))return r;if(jeq(b,r))return l;
+ if(path.length===4&&path[0]==='fin'&&path[1]==='acc'&&typeof path[2]==='object'&&path[3]==='statementCheckpoint'){
+  conflicts?.push({path,local:l,remote:r});return l;
+ }
+ if(path.length===3&&path[0]==='fin'&&path[1]==='tx'&&l&&r&&l.sharedSplit&&l.sharedSplit===r.sharedSplit){
+  conflicts?.push({path,local:l,remote:r});return l;
+ }
  if(path.length===3&&path[0]==='fin'&&path[1]==='tx'&&l&&r&&[b,l,r].some(t=>t?.investOp)){
   // A conta, o sentido e a posição precisam pertencer à mesma versão da operação.
   const keys=['k','ac','to','cat','d','v','investOp','investGoal','investAccount','investCovered','investPreviousCat'];
@@ -173,7 +181,8 @@ function conflictTarget(path){
 }
 function conflictStore(items){
  const before=SY.conflicts;SY.conflicts=JSON.parse(JSON.stringify(items));
- try{const {last,domLast,...meta}=SY;localStorage.setItem('hub-sync',JSON.stringify(meta));return true}catch(e){SY.conflicts=before;return false}
+ try{const {last,domLast,...meta}=SY;localStorage.setItem('hub-sync',JSON.stringify(meta))}catch(e){SY.conflicts=before;return false}
+ setSt(SYS.s,SYS.d,true);return true
 }
 const projectStatusConflict=c=>c.path.length===3&&c.path[0]==='projects'&&c.path[2]==='status';
 function conflictCurrent(c,target){
@@ -201,7 +210,7 @@ function conflictResolve(id,remote){
 function conflictPanel(){
  const items=SY.conflicts||[];if(!items.length)return '';
  return '<section><h3>Alterações para conferir ('+items.length+')</h3><p>O mesmo campo mudou em dois aparelhos. O valor local foi mantido na mesclagem. As versões completas estão em Backup; esta conferência fica neste aparelho.</p>'+items.map(c=>{
-  const target=conflictTarget(c.path),changed=!target||!jeq(conflictCurrent(c,target),c.local),projectStatus=projectStatusConflict(c),labels={tasks:'Tarefas',notes:'Notas',fin:'Finanças',tx:'Lançamentos',t:'Título',b:'Texto',v:'Valor',focus:'Foco do dia',events:'Agenda',due:'Prazo',hd:'Data planejada',done:'Concluído',projects:'Projetos',completedOn:'Data de conclusão',reviewDate:'Data de revisão'};
+  const target=conflictTarget(c.path),changed=!target||!jeq(conflictCurrent(c,target),c.local),projectStatus=projectStatusConflict(c),labels={tasks:'Tarefas',notes:'Notas',fin:'Finanças',tx:'Lançamentos',t:'Título',b:'Texto',v:'Valor',focus:'Foco do dia',events:'Agenda',due:'Prazo',hd:'Data planejada',done:'Concluído',projects:'Projetos',completedOn:'Data de conclusão',reviewDate:'Data de revisão',acc:'Contas',statementCheckpoint:'Saldo conferido'};
   const label=c.path.map(p=>typeof p==='object'?'Item '+p.id:projectStatus&&p==='status'?'Situação e data de conclusão':(labels[p]||p)).join(' → ');
   const show=v=>{
    if(PRIV)return 'Conteúdo oculto';
@@ -282,7 +291,7 @@ async function push(force,skipRec){
  }catch(e){const c=e&&e.code;if(c==='hub-conflict'){setSt('sync');setTimeout(syncSoon,0);return false}if(c==='invalid_argument'&&!SY.last){DEAD=true;setSt('local','sem permissão de gravação')}else{setSt('err',c);setTimeout(syncSoon,c==='quota_exceeded'?3e5:3e4)}return false}
  finally{pushing=false;if(again){again=false;syncSoon()}}
 }
-function syncSoon(){if(!DBr||DEAD)return;clearTimeout(ST);ST=setTimeout(()=>push(),2000)}
+function syncSoon(){if(!DBr||DEAD)return;if(!pushing&&SYS.s!=='err'&&pickJSON()!==SY.last)setSt('pending');clearTimeout(ST);ST=setTimeout(()=>push(),2000)}
 async function handleMeta(snap){
  if(LOCAL_CORRUPT){setSt('err','dados locais corrompidos');return}
  if(!snap.exists){if(snap.metadata&&snap.metadata.fromCache)return;const g=await metaRef.get();if(!g.exists)await push(true);return}

@@ -502,6 +502,8 @@ html[data-hc="1"][data-theme="dark"]{--mute:#d8d2c1;--line:#8f8979}
 #mobile-menu{border:0}
 @media (max-width:860px){
  .mobile-sync-alert:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);flex-wrap:wrap;background:var(--panel);border-radius:16px;padding:var(--space-2) var(--space-3);margin-bottom:var(--space-3);font-size:var(--type-small)}
+ #mobile-bar [data-a="more"][data-sync-pending="true"]{position:relative}
+ #mobile-bar [data-a="more"][data-sync-pending="true"]::after{content:"";position:absolute;top:4px;right:12px;width:7px;height:7px;border-radius:50%;background:currentColor}
  #spwrap.sp-float{left:var(--space-2);right:var(--space-2);width:auto;bottom:calc(var(--mobile-bar-size,64px) + 64px + env(safe-area-inset-bottom,0px))}
  body,html[data-dens=compacto] body{font-size:var(--type-body)}
  body .app,html[data-dens=compacto] .app{grid-template-columns:1fr;padding:var(--space-3) var(--space-3) calc(var(--mobile-bar-size,64px) + 64px + env(safe-area-inset-bottom,0px))}

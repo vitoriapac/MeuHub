@@ -111,6 +111,17 @@ function createAppSandbox() {
 
 const app = createAppSandbox();
 
+test('sincronização mantém data e saldo conferidos da mesma versão', () => {
+ const base={date:'2026-01-01',balance:100},local={date:'2026-01-01',balance:200},remote={date:'2026-03-01',balance:100},conflicts=[];
+ const result=app.merge3(base,local,remote,conflicts,['fin','acc',{id:'a'},'statementCheckpoint']);
+ assert.equal(result.date,'2026-01-01');assert.equal(result.balance,200);assert.equal(conflicts.length,1);
+});
+test('sincronização mantém um acerto compartilhado coerente em conflito', () => {
+ const local={id:'shared-settle-s',sharedSplit:'s',k:'in',ac:'a',v:30},remote={id:'shared-settle-s',sharedSplit:'s',k:'out',ac:'b',v:40},conflicts=[];
+ const result=app.merge3(undefined,local,remote,conflicts,['fin','tx',{id:'shared-settle-s'}]);
+ assert.equal(result.k,'in');assert.equal(result.ac,'a');assert.equal(result.v,30);assert.equal(conflicts.length,1);
+});
+
 test('finanças: filtro da importação distingue decisões, duplicatas e linhas prontas', () => {
   assert.equal(app.statementRowStatus({dup:true, matches:[], index:1}, {}), 'duplicate');
   assert.equal(app.statementRowStatus({hold:true, matches:[], index:2}, {}), 'decision');

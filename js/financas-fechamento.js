@@ -114,6 +114,11 @@ function closingHistory(F,month,projection){
    ${status!=='reversed'?`<details><summary>${status==='conflict'?'Descartar tentativa':'Reverter destinação'}</summary><form class="bar" data-close-reverse="${esc(e.id)}"><button class="pill">${status==='conflict'?'Confirmar descarte':'Confirmar reversão'}</button></form></details>`:''}</div>`;
  }).join('')}</section>`;
 }
+function closingNextMonth(F,m,by){
+ const next=ds(new Date(m.f.getFullYear(),m.f.getMonth()+1,1)).slice(0,7),over=Object.entries(budgetsAt(m.p)).filter(([c,l])=>(by[c]||0)>l),subs=F.rec.filter(r=>r.k==='out'&&r.cat==='Assinaturas'&&(r.review||r.reviewDate&&r.reviewDate<=next+'-31')&&(!r.end||r.end>=next+'-01'));
+ const parts=F.tx.filter(t=>t.k==='out'&&t.pc&&t.d?.startsWith(next)&&(t.pc.i===1||t.pc.i===t.pc.n)&&(!S.fac||accId(t)===S.fac));
+ return `<details data-closing-next><summary>Preparar o próximo mês</summary><p class="empty">Referência: ${next.slice(5)}/${next.slice(0,4)}. Revise quando quiser; nada é alterado automaticamente.</p>${over.map(([c,l])=>`<div class="item"><div class="t">${esc(c)} acima do limite em ${BRL(by[c]-l)}</div><button class="pill" data-a="overview-category" data-id="${esc(c)}">Ver despesas</button></div>`).join('')}${subs.map(r=>`<div class="item"><div class="t">Rever ${esc(r.t)}</div><button class="pill" data-a="att-open" data-kind="sub" data-id="${esc(r.id)}">Abrir assinatura</button></div>`).join('')}${parts.map(t=>`<div class="item"><div class="t">${esc(t.t)} · parcela ${t.pc.i===1?'começa':'termina'} em ${datePt(t.d)}</div>${commitmentLink({id:t.id,action:'finance-review-open'},'Ver parcela')}</div>`).join('')}${!over.length&&!subs.length&&!parts.length?'<p class="empty">Nenhum desses itens encontrado nos registros disponíveis.</p>':''}</details>`;
+}
 function closingPanel(projection=closingProjection()){
  const F=finInit(),m=finMonth(),realized=m.tx.filter(t=>t.d<=T),{inc,out,by}=sumAbated(realized),sal=r2(inc-out),mn=MES[m.f.getMonth()];
  const buds=Object.entries(budgetsAt(m.p)),okBud=buds.filter(([c,l])=>(by[c]||0)<=l).length;
@@ -122,7 +127,7 @@ function closingPanel(projection=closingProjection()){
  const limit=Math.max(0,closingNet(F,new Set([m.p])).get(m.p)||0),available=Math.max(0,limit-used);
  const room=!F.archives.some(a=>String(a.year)===m.p.slice(0,4))&&available>0;
  const scoped=inc||out?`Resultado realizado${S.fac?' da conta selecionada':''}: <strong>${BRL(sal)}</strong>.${buds.length?' '+okBud+' de '+buds.length+' orçamentos dentro do limite.':''}`:'Sem movimentações realizadas neste escopo.';
- return `<h2>Fechamento de ${mn}</h2>${closingReview(m,realized)}<p>${scoped}</p>
+ return `<h2>Fechamento de ${mn}</h2>${closingReview(m,realized)}<p>${scoped}</p>${closingNextMonth(F,m,by)}
  <p>Sobra do mês em todas as contas: <strong>${BRL(limit/100)}</strong>. Já destinado: <strong>${BRL(used/100)}</strong>. Disponível: <strong>${BRL(available/100)}</strong>.</p>
  ${closingHistory(F,m.p,projection)}
  ${room?`<form class="bar" id="fclosemonth" data-month="${m.p}" data-operation="${uid()}" style="margin:var(--space-2) 0 0">

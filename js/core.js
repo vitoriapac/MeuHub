@@ -894,10 +894,10 @@ const pjBar=()=>{const ps=[...new Set(S.tasks.map(t=>t.pj).filter(Boolean))],ch=
 function nextDue(t){let x=new Date((t.due||T)+'T00:00');const od=x.getDate(),st=()=>{if(t.rc==='d')x=add(x,1);else if(t.rc==='w')x=add(x,7);else{x=new Date(x.getFullYear(),x.getMonth()+1,1);x.setDate(Math.min(od,new Date(x.getFullYear(),x.getMonth()+1,0).getDate()))}};do st();while(ds(x)<=T);return ds(x)}
 const FOCO=25,PAUSA=5;
 const mmss=ms=>{const s=Math.max(0,Math.ceil(ms/1000));return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
-function pomoDraw(){const el=$('#pomo');if(!el)return;const k=S.fk;if(!k){el.classList.add('hide');return}const t=S.tasks.find(x=>x.id===k.id);pauseUnavailableFocus();el.classList.remove('hide');el.innerHTML=`<strong>${k.mode==='foco'?'Foco':'Pausa'}</strong><span class="tm">${mmss(k.run?k.end-Date.now():k.left)}</span><small>${t?esc(t.t):''}</small><button data-a="pp">${k.run?'Pausar':'Continuar'}</button><button data-a="ps">Parar</button>`}
+function pomoDraw(){const el=$('#pomo');if(!el)return;const k=S.fk;if(!k){el.classList.add('hide');return}const t=S.tasks.find(x=>x.id===k.id);pauseUnavailableFocus();el.classList.remove('hide');if(k.mode==='review'){el.innerHTML=`<strong>Foco concluído</strong><small>${t?esc(t.t):'Tarefa indisponível'}</small>${taskReady(t)?'<button data-a="pomo-done">Concluir tarefa</button><button data-a="pomo-break">Fazer pausa</button><button data-a="pomo-again">Continuar foco</button>':''}<button data-a="ps">Parar</button>`;return}el.innerHTML=`<strong>${k.mode==='foco'?'Foco':'Pausa'}</strong><span class="tm">${mmss(k.run?k.end-Date.now():k.left)}</span><small>${t?esc(t.t):''}</small><button data-a="pp">${k.run?'Pausar':'Continuar'}</button><button data-a="ps">Parar</button>`}
 function chime(up){try{const C=window.AudioContext||window.webkitAudioContext;if(!C)return;const ctx=new C(),ns=up?[523.25,659.25,783.99]:[659.25,523.25];ns.forEach((f,i)=>{const o=ctx.createOscillator(),g=ctx.createGain(),t0=ctx.currentTime+i*.14;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(.0001,t0);g.gain.exponentialRampToValueAtTime(.12,t0+.02);g.gain.exponentialRampToValueAtTime(.0001,t0+.35);o.connect(g);g.connect(ctx.destination);o.start(t0);o.stop(t0+.36)});setTimeout(()=>ctx.close().catch(()=>{}),900)}catch(e){}}
 function pdone(){const k=S.fk;if(!k)return;const t=S.tasks.find(x=>x.id===k.id);if(pauseUnavailableFocus())return
- if(k.mode==='foco'){S.fm[T]=(S.fm[T]||0)+FOCO;if(t){t.pm=(t.pm||0)+1;const pNames=new Set();if(t.pj)pNames.add(t.pj);(S.projects||[]).forEach(p=>{if(!p.archived&&p.t&&(p.refs||[]).some(r=>r.id==='tk:'+t.id))pNames.add(p.t)});pNames.forEach(pn=>{const o=(S.fpj[pn]=S.fpj[pn]||{});o[T]=(o[T]||0)+FOCO});if(!t.bk){t.bk={d:T,h:hm(Math.max(0,mm(nowH())-FOCO))};if(!t.dur)t.dur=FOCO}}S.fk={id:k.id,mode:'pausa',run:true,end:Date.now()+PAUSA*6e4,left:PAUSA*6e4};chime(1);notify('Foco concluído','Faça uma pausa de '+PAUSA+' min.')}
+ if(k.mode==='foco'){S.fm[T]=(S.fm[T]||0)+FOCO;if(t){t.pm=(t.pm||0)+1;const pNames=new Set();if(t.pj)pNames.add(t.pj);(S.projects||[]).forEach(p=>{if(!p.archived&&p.t&&(p.refs||[]).some(r=>r.id==='tk:'+t.id))pNames.add(p.t)});pNames.forEach(pn=>{const o=(S.fpj[pn]=S.fpj[pn]||{});o[T]=(o[T]||0)+FOCO});if(!t.bk){t.bk={d:T,h:hm(Math.max(0,mm(nowH())-FOCO))};if(!t.dur)t.dur=FOCO}}S.fk={id:k.id,mode:'review',run:false,left:0};chime(1);notify('Foco concluído','Escolha como continuar no Meu Hub.')}
  else{S.fk=null;chime(0);notify('Pausa terminou','Pronto para outro ciclo?')}
  if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)){save();pomoDraw()}else render()}
 setInterval(()=>{const k=S.fk;if(!k||!k.run)return;if(pauseUnavailableFocus()){pomoDraw();return}const l=k.end-Date.now(),tm=$('#pomo .tm');if(tm)tm.textContent=mmss(l);if(l<=0)pdone()},1000);
@@ -972,7 +972,7 @@ function etiquetas(){
 function hItem(t,projects=[]){return `<div class="item ${t.done?'done':''}"><input type="checkbox" class="chk" data-a="tog" data-id="${t.id}" ${t.done?'checked':''} aria-label="Concluir"><div class="t">${esc(t.t)}<small>${tkMeta(t)}</small>${!t.done?contextNotes('tk:'+t.id,[t],[],'-hoje'):''}${projects.length?`<small>${esc(projects.join(" · "))}</small>`:""}</div>${t.done?'':`${!t.bk?`<button class="pill" data-a="fitday" data-id="${t.id}" title="Encaixar hoje; sem duração, usa 30 minutos">Encaixar</button>`:''}<button class="pill" data-a="focus-enter" data-id="${esc(t.id)}">Focar</button><button class="x" data-a="snooze" data-id="${t.id}" aria-label="Adiar para amanhã" title="Adiar para amanhã">⇥</button><button class="x" data-a="focus" data-id="${t.id}" aria-label="Iniciar foco" title="Iniciar foco">▶</button>`}${t.hd===T&&!t.done?`<button class="x" data-a="plan" data-id="${t.id}" aria-label="Tirar de hoje" title="Tirar de hoje">−</button>`:''}</div>`}
 const dismissedSuggestions=new Set();
 function replanTasks(){
- return S.tasks.filter(t=>t.id&&taskReady(t)&&(t.hd===T||t.bk?.d===T||(t.due&&t.due<=T)));
+ return S.tasks.filter(t=>t.id&&taskReady(t)&&((t.hd&&t.hd<=T)||t.bk?.d===T||(t.due&&t.due<=T)));
 }
 function replanPanel(){
  const tasks=replanTasks();
@@ -988,9 +988,9 @@ function replanPanel(){
  return `<details class="panel" id="day-replan-panel"><summary>Replanejar meu dia</summary>
  <p>${fdur(free)} livres nas janelas de hoje, descontados os compromissos e blocos da agenda.</p>
  <p class="empty">Compromissos restantes: ${events.map(e=>esc(e.h+' '+e.t)).join(' · ')||'nenhum'}.</p>
- <p class="empty">Os prazos continuam valendo. Tarefas com prazo vencido ou para hoje seguem visíveis como lembrete.</p>
+ <p class="empty">Inclui tarefas planejadas para hoje ou dias anteriores. Os prazos continuam valendo; tarefas com prazo vencido ou para hoje seguem visíveis como lembrete.</p>
  <form id="day-replan">${tasks.map(t=>`<label class="item"><span class="t">${esc(t.t)}<small>${esc(tkMeta(t))}</small></span>
- <select class="in" name="${esc(t.id)}" aria-label="Planejamento de ${esc(t.t)}"><option value="">Manter</option><option value="tomorrow">Planejar para amanhã</option>${t.hd===T||t.bk?.d===T?'<option value="remove">Tirar do plano de hoje</option>':''}</select></label>`).join('')}
+ <select class="in" name="${esc(t.id)}" aria-label="Planejamento de ${esc(t.t)}"><option value="">Manter</option><option value="tomorrow">Planejar para amanhã</option>${t.hd&&t.hd<=T||t.bk?.d===T?'<option value="remove">Tirar do planejamento</option>':''}</select></label>`).join('')}
  <button class="pill dark">Confirmar replanejamento</button></form></details>`;
 }
 let focusTask=null;

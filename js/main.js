@@ -70,7 +70,7 @@ function favoriteQueries(domain){
  const state=readFavoriteQueries(domain);
  return `<section class="favorite-queries" data-favorite-queries="${domain}" aria-labelledby="favorite-title-${domain}">
  <h3 id="favorite-title-${domain}">Consultas favoritas</h3>
- <p>Salvas neste navegador, no perfil atual. Reaplique os filtros aos dados atuais do período em exibição.</p>
+ <p>Salvas neste navegador, separadas por conta; não acompanham backup nem sincronização. Reaplique os filtros aos dados atuais do período em exibição.</p>
  <div data-favorite-query-rows>${favoriteQueryRows(state,domain)}</div>
  <form id="favorite-create-${domain}" data-favorite-query-form class="favorite-query-create"><label class="lb">Nome da consulta<input class="in" name="name" data-query-private required maxlength="${FAVORITE_QUERY_NAME_LIMIT}" autocomplete="off"></label><button type="submit" class="pill">Salvar filtros atuais</button></form>
  <p data-favorite-query-status role="status" aria-atomic="true">${favoriteQueryNotice(state.error)}</p></section>`;
@@ -161,7 +161,7 @@ function favoriteQueryClick(button,id,event,action){
 function showTaskDraft(form,draft,saved){
  form.querySelector('[data-task-draft]').hidden=!draft;
  const status=form.querySelector('[data-task-draft-status]');
- const message=!draft?'':saved?'Rascunho salvo neste aparelho':'Rascunho disponível enquanto esta página estiver aberta';
+ const message=!draft?'':saved?'Rascunho salvo neste aparelho, fora do backup e da sincronização':'Rascunho disponível enquanto esta página estiver aberta';
  if(status.textContent!==message)status.textContent=message;
 }
 function captureTaskDraft(form){
@@ -382,7 +382,7 @@ function noteEditor(n){
  <p class="note-draft-status" data-note-draft-status role="status">${draft?noteDraftMessage(!localDraftFallback.has(key)):''}</p>
  <div class="bar"><button class="pill dark">Salvar nota</button><button type="button" class="pill" data-a="note-close" data-id="${esc(n.id)}">Fechar editor</button><button type="button" class="pill" data-a="note-discard" data-id="${esc(n.id)}" ${draft?'':'hidden'}>Descartar rascunho</button><button type="button" class="pill" data-a="note-save-copy" hidden>Salvar como nova nota</button></div></form>`;
 }
-const noteDraftMessage=saved=>saved?'Rascunho salvo neste aparelho.':'Rascunho disponível enquanto esta página estiver aberta.';
+const noteDraftMessage=saved=>saved?'Rascunho salvo neste aparelho, fora do backup e da sincronização.':'Rascunho disponível enquanto esta página estiver aberta.';
 function noteChanges(form){
  const base=JSON.parse(form.dataset.noteBase),values={t:form.elements.t.value,b:clean(form.querySelector('.rt').innerHTML),f:form.elements.f.value,g:form.elements.g.value};
  return Object.fromEntries(Object.entries(values).filter(([name,value])=>value!==base[name]).map(([name,value])=>[name,{base:base[name],value}]));
@@ -832,6 +832,7 @@ const CLICK_EARLY={
   if(t){ANALYSIS_CUT='';if(b.dataset.keepFinScope===undefined)S.fac='';S.fcat='';S.fkd='';FQ='';FRECON='';FTAG='';S.view='financas';S.ftab='lanc';S.fvw='mes';S.fmo=(+t.d.slice(0,4)-today.getFullYear())*12+(+t.d.slice(5,7)-1-today.getMonth());Q='';$('#q').value='';FED=t.id;saveUI();render();$('#ffin')?.scrollIntoView({block:'center'})}
  },
  'finance-review-start':()=>{financeReviewStart(ds(financeMonthDate()).slice(0,7),S.fac||'');render()},
+ 'finance-review-resume':()=>{const s=financeReviewState();if(s)writeLocalDraft(localDraftKey('finance-review'),{...s,paused:false});render()},
  'finance-review-check':(b,id)=>financeReviewStep(id,b.dataset.signature,true),
  'finance-review-skip':(b,id)=>financeReviewStep(id,'',false),
  'finance-review-pause':()=>{const s=financeReviewState();if(s)writeLocalDraft(localDraftKey('finance-review'),{...s,paused:true});render()},
@@ -1089,8 +1090,12 @@ const CLICK_ACTIONS={
  sprom:(id,b)=>{const t=S.tasks.find(x=>x.id===id),s=t&&(t.sub||[]).find(x=>x.id===b.dataset.s);if(s){t.sub=t.sub.filter(x=>x.id!==s.id);const nid=uid(),nt={id:nid,t:s.t,done:!!s.done,dd:s.done?T:'',p:t.p||'m',due:t.due||'',pj:t.pj||'',tg:t.tg||'',mt:t.mt||''};S.tasks.splice(S.tasks.indexOf(t)+1,0,nt);lkSet('tk:'+t.id,'tk:'+nid,true);toast('Etapa transformada em tarefa e ligada à original')}},
  focus:(id)=>{
   if(!taskReady(S.tasks.find(t=>t.id===id))){toast('Confira a situação da tarefa antes de iniciar foco.');return 'stop'}
+  if(S.fk){toast('Já há um Pomodoro aberto. Pare ou conclua a sessão antes de iniciar outro.');return 'stop'}
   S.fk={id,mode:'foco',run:true,end:Date.now()+FOCO*6e4,left:FOCO*6e4};askNotif();
  },
+ 'pomo-break':()=>{const k=S.fk;if(!k||k.mode!=='review'||!taskReady(S.tasks.find(t=>t.id===k.id)))return 'stop';S.fk={id:k.id,mode:'pausa',run:true,end:Date.now()+PAUSA*6e4,left:PAUSA*6e4}},
+ 'pomo-again':()=>{const k=S.fk;if(!k||k.mode!=='review'||!taskReady(S.tasks.find(t=>t.id===k.id)))return 'stop';S.fk={id:k.id,mode:'foco',run:true,end:Date.now()+FOCO*6e4,left:FOCO*6e4}},
+ 'pomo-done':()=>{const k=S.fk,t=k&&S.tasks.find(x=>x.id===k.id&&taskReady(x));if(!k||k.mode!=='review'||!t)return 'stop';completeTask(t,true);S.fk=null;focusTask=null},
  pp:()=>{const k=S.fk;if(!k)return 'stop';if(!taskReady(S.tasks.find(t=>t.id===k.id))){toast('A tarefa está pausada.');return 'stop'}if(k.run){k.left=k.end-Date.now();k.run=false}else{k.end=Date.now()+k.left;k.run=true}},
  ps:()=>{S.fk=null},
  lc:(id)=>{S.lc=id},
@@ -1193,7 +1198,8 @@ const CLICK_ACTIONS={
  rulesapply:()=>{toast(applyRules(false)+' lançamentos atualizados')},
  impgo:()=>{
   if(!IMP)return 'stop';
-  const F=finInit();let n=0;const R=impRows().rows,selected=new Set(),keys=new Set(),links=[];
+  if(stateStorageOwner()===null){toast('Os dados locais ou a conta mudaram. Reabra o Meu Hub antes de importar.');return 'stop'}
+  const F=finInit(),previousFinance=JSON.stringify(F),priorTx=new Set(F.tx.map(t=>t.id)),priorAccounts=new Set(F.acc.map(a=>a.id));let n=0;const R=impRows().rows,selected=new Set(),keys=new Set(),links=[];
   for(const [index,choice] of Object.entries(IMP.review||{})){
    if(!choice.startsWith('tx:'))continue;
    const row=R.find(r=>r.index===+index),tx=row?.matches.find(x=>'tx:'+x.id===choice);
@@ -1263,6 +1269,17 @@ const CLICK_ACTIONS={
    if(IMP.meta.date&&IMP.meta.date<=T)acc.stmtDate=IMP.meta.date;
    else delete acc.stmtDate;
   }
+  const created=F.tx.filter(t=>!priorTx.has(t.id)).map(t=>JSON.parse(JSON.stringify(t))),effects=[];
+  if(IMP.setIni&&IMP.meta&&Number.isFinite(IMP.meta.ini))effects.push('saldo inicial ajustado');
+  if(acc&&acc.ty!=='card'&&IMP.meta&&Number.isFinite(IMP.meta.fin))effects.push('saldo de extrato atualizado');
+  if(F.acc.some(a=>!priorAccounts.has(a.id)))effects.push('conta criada');
+  if(addedRules.length)effects.push(addedRules.length+' regras criadas');
+  if(created.length||links.length||effects.length){
+   if(F.importHistory===undefined)F.importHistory=[];
+   if(Array.isArray(F.importHistory))F.importHistory.push({id:uid(),name:String(IMP.name||'Extrato').slice(0,120),at:Date.now(),account:String(IMP.ac||''),created,linked:links.map(({tx})=>String(tx.id)),effects});
+   else toast('Importação concluída, mas o histórico de importações está indisponível.');
+  }
+  if(!save()){S.fin=JSON.parse(previousFinance);toast('Não foi possível salvar a importação. A prévia foi mantida; libere espaço e tente novamente.');return 'stop'}
   toast(n+' lançamentos importados'+(genCount?' · +'+genCount+' parcelas futuras':'')+(links.length?' · '+links.length+' associações':'')+(R.length-n-links.length?' · '+(R.length-n-links.length)+' linhas ignoradas':'')+(addedRules.length?' · '+addedRules.length+(addedRules.length===1?' regra criada':' regras criadas'):''));
   IMP=null;
  },
@@ -1404,7 +1421,11 @@ function validBackup(d){
  if(d.projects&&d.projects.some(p=>!str(p.id)||!str(p.t)||!['active','done'].includes(p.status)||!optional(p,'archived',v=>typeof v==='boolean')||!optional(p,'budget',v=>typeof v==='number'&&Number.isFinite(v)&&v>=0)||!optional(p,'nextTask',str)||!['start','end','reviewDate'].every(k=>projectDate(p[k]))||!optional(p,'completedOn',v=>v===''||(p.status==='done'&&date(v)))||!list(p.refs)||p.refs.some(r=>!str(r.id)||!/^(tk|mt|nt|tx):[^:]+$/.test(r.id))))return false;
  if(d.metas&&d.metas.some(x=>!Array.isArray(x.kr)||!optional(x,'archived',v=>typeof v==='boolean')||!optional(x,'reviewDate',v=>v===''||date(v))||!optional(x,'pausedTaskIds',v=>Array.isArray(v)&&v.every(str))))return false;
  if(d.reads&&d.reads.some(r=>!optional(r,'st',x=>['q','a','f','p'].includes(x))||!optional(r,'cover',x=>Number.isSafeInteger(x)&&x>0)||!optional(r,'coverUrl',x=>typeof x==='string'&&(x===''||/^https:\/\/[^\s"'<>]+$/i.test(x)))||!optional(r,'coverColor',x=>typeof x==='string'&&/^#[0-9a-f]{6}$/i.test(x))||!optional(r,'pages',x=>Number.isInteger(x)&&x>=0)||!optional(r,'page',x=>Number.isInteger(x)&&x>=0)||!optional(r,'year',x=>Number.isInteger(x)&&x>=1800&&x<=2100)||!optional(r,'mins',x=>Number.isInteger(x)&&x>=1&&x<=10000)||!optional(r,'season',x=>Number.isInteger(x)&&x>=1&&x<=999)||!optional(r,'episode',x=>Number.isInteger(x)&&x>=0&&x<=9999)||!optional(r,'episodes',x=>Number.isInteger(x)&&x>=1&&x<=9999)||!optional(r,'rereads',x=>Number.isInteger(x)&&x>=0&&x<=1000)||!optional(r,'tg',str)||!optional(r,'quotes',x=>list(x)&&x.every(q=>str(q.id)&&str(q.text)&&optional(q,'ref',str)))||!optional(r,'df',x=>x===''||date(x))))return false;
- if(d.fin){if(!optional(d.fin,'closings',x=>list(x)&&x.every(closingRecordValid)&&new Set(x.map(e=>e.id)).size===x.length)||!optional(d.fin,'closingRetained',x=>obj(x)&&Object.values(x).every(Number.isSafeInteger))||!optional(d.fin,'primary',str)||!optional(d.fin,'inv',obj)||!optional(d.fin,'recDismiss',x=>Array.isArray(x)&&x.every(str)))return false;for(const k of ['tx','acc','rec','rules','goals','prules','split','bills'])if(d.fin[k]!=null&&!list(d.fin[k]))return false;if(d.fin.rec&&d.fin.rec.some(r=>!optional(r,'reviewDate',v=>v===''||date(v))))return false;if(d.fin.bud!=null&&!obj(d.fin.bud))return false;if(d.fin.budHist!=null&&(!obj(d.fin.budHist)||Object.values(d.fin.budHist).some(c=>!obj(c)||Object.entries(c).some(([m,v])=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||(v!==null&&(typeof v!=='number'||!Number.isFinite(v)||v<=0))))))return false;if(d.fin.tx&&d.fin.tx.some(x=>!optional(x,'shoppingReviewed',str)||!optional(x,'investOp',v=>Object.hasOwn(INVEST_LABELS,v))||!optional(x,'investGoal',str)||!optional(x,'investAccount',str)||!optional(x,'investCovered',v=>typeof v==='boolean')||!optional(x,'investPreviousCat',str)||!optional(x,'rb',v=>v===1||typeof v==='boolean')||!optional(x,'rcat',str)||!optional(x,'ref',str)||!date(x.d)||x.v===null||x.v===''||!Number.isFinite(+x.v)))return false}
+ if(d.fin){if(!optional(d.fin,'closings',x=>list(x)&&x.every(closingRecordValid)&&new Set(x.map(e=>e.id)).size===x.length)||!optional(d.fin,'closingRetained',x=>obj(x)&&Object.values(x).every(Number.isSafeInteger))||!optional(d.fin,'primary',str)||!optional(d.fin,'inv',obj)||!optional(d.fin,'recDismiss',x=>Array.isArray(x)&&x.every(str)))return false;for(const k of ['tx','acc','rec','rules','goals','prules','split','bills'])if(d.fin[k]!=null&&!list(d.fin[k]))return false;if(d.fin.rec&&d.fin.rec.some(r=>!optional(r,'reviewDate',v=>v===''||date(v))))return false;if(d.fin.goals&&d.fin.goals.some(g=>!optional(g,'targetDate',v=>v===''||date(v))||!optional(g,'targetAccount',str)))return false;if(d.fin.bud!=null&&!obj(d.fin.bud))return false;if(d.fin.budHist!=null&&(!obj(d.fin.budHist)||Object.values(d.fin.budHist).some(c=>!obj(c)||Object.entries(c).some(([m,v])=>!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)||(v!==null&&(typeof v!=='number'||!Number.isFinite(v)||v<=0))))))return false;if(d.fin.tx&&d.fin.tx.some(x=>!optional(x,'shoppingReviewed',str)||!optional(x,'investOp',v=>Object.hasOwn(INVEST_LABELS,v))||!optional(x,'investGoal',str)||!optional(x,'investAccount',str)||!optional(x,'investCovered',v=>typeof v==='boolean')||!optional(x,'investPreviousCat',str)||!optional(x,'rb',v=>v===1||typeof v==='boolean')||!optional(x,'rcat',str)||!optional(x,'ref',str)||!date(x.d)||x.v===null||x.v===''||!Number.isFinite(+x.v)))return false}
+ if(d.fin?.acc&&d.fin.acc.some(a=>!optional(a,'statementCheckpoint',v=>obj(v)&&date(v.date)&&typeof v.balance==='number'&&Number.isFinite(v.balance))))return false;
+ if(d.fin?.tx&&d.fin.tx.some(t=>!optional(t,'sharedSplit',str)||!optional(t,'sharedOrigin',str)))return false;
+ if(d.fin?.split&&d.fin.split.some(s=>!optional(s,'receipt',str)))return false;
+ if(d.fin&&!optional(d.fin,'importHistory',items=>list(items)&&items.every(b=>str(b.id)&&!!b.id&&str(b.name)&&Number.isFinite(b.at)&&Math.abs(b.at)<=8640000000000000&&str(b.account)&&list(b.created)&&b.created.every(t=>str(t.id)&&!!t.id&&str(t.t)&&['in','out','tr'].includes(t.k)&&date(t.d)&&t.v!==null&&t.v!==''&&Number.isFinite(+t.v)&&+t.v>0&&str(t.ac)&&optional(t,'to',str))&&new Set(b.created.map(t=>t.id)).size===b.created.length&&Array.isArray(b.linked)&&b.linked.every(str)&&Array.isArray(b.effects)&&b.effects.every(str))&&new Set(items.map(b=>b.id)).size===items.length))return false;
  return true}
 document.addEventListener('change',e=>{
  if(e.target.name==='status'&&e.target.form?.dataset.projectEdit){updateProjectDateFields(e.target.form);return}
@@ -1636,7 +1657,7 @@ const SUBMIT_BY_ID={
    const action=choices.get(t.id);
    if(action!=='tomorrow'&&action!=='remove')continue;
    if(action==='tomorrow')t.hd=ds(add(today,1));
-   else if(t.hd===T)t.hd='';
+   else if(t.hd&&t.hd<=T)t.hd='';
    if(t.bk?.d===T)delete t.bk;
   }
   toast('Plano atualizado');
@@ -1685,7 +1706,7 @@ const SUBMIT_BY_ID={
   if(!Number.isFinite(x)||x<=0||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)){toast('Informe um valor e mês válidos');return 'stop'}
   setBudget(v.cat,month,Math.round(x*100)/100);toast('Orçamento de '+BRL(x)+' válido a partir de '+month);
  },
- fgoal:(f,v)=>{const x=parseFloat(String(v.v).replace(',','.'));if(x>0)S.fin.goals.push({id:uid(),n:v.n.trim(),target:x,saved:0})},
+ fgoal:(f,v)=>{const x=num(v.v),date=v.targetDate||'',account=v.targetAccount||'';if(!(x>0)||!v.n.trim()||date&&(pdate(date,'ymd')!==date||date<T)||account&&!finInit().acc.some(a=>a.id===account&&a.ty!=='card')){toast('Confira o nome, valor, data e conta da meta.');return 'stop'}S.fin.goals.push({id:uid(),n:v.n.trim(),target:x,saved:0,...(date?{targetDate:date}:{}),...(account?{targetAccount:account}:{})})},
  fbill:(f,v)=>{
   if(v.ac&&!finInit().acc.some(a=>a.id===v.ac&&a.ty!=='card')){toast('Escolha uma conta de pagamento válida');return 'stop'}
   const x=num(v.v),dy=Math.min(31,Math.max(1,+v.day||1));
@@ -1778,6 +1799,8 @@ function submitHabitForm(f,v){
 }
 const SUBMIT_BY_DATA=[
  ['statementBalance',saveStatementBalance],
+ ['statementRange',(f,v)=>{openStatementReview(f.dataset.statementRange,v.start,v.end);return 'stop'}],
+ ['goalTargetEdit',(f,v)=>{const g=finInit().goals.find(x=>x.id===f.dataset.goalTargetEdit),date=v.targetDate||'',account=v.targetAccount||'';if(!g||date&&pdate(date,'ymd')!==date||account&&!finInit().acc.some(a=>a.id===account&&a.ty!=='card')){toast('Confira a data e a conta de referência.');return 'stop'}if(date)g.targetDate=date;else delete g.targetDate;if(account)g.targetAccount=account;else delete g.targetAccount;toast('Referência da meta atualizada')}],
  ['statementAdjust',adjustStatementBalance],
  ['closeReverse',f=>closeMonthReverse(f.dataset.closeReverse)],
  ['partAdjust',(f,v)=>{

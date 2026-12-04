@@ -28,10 +28,33 @@ function recurringChange(r,v){
  }else return null;
  return proposed;
 }
+function variableRecurringHistory(rec,transactions,asOf,archives){
+ const date=new Date(asOf+'T12:00:00'),start=ds(new Date(date.getFullYear(),date.getMonth()-11,1));
+ const rows=transactions.filter(t=>typeof rec.id==='string'&&!!rec.id&&t.rc===rec.id&&t.k==='out'&&typeof t.id==='string'&&!!t.id&&typeof t.d==='string'&&t.d>=start&&t.d<=asOf&&Number.isFinite(+t.v)&&+t.v>0).sort((a,b)=>b.d.localeCompare(a.d)||String(a.id).localeCompare(String(b.id)));
+ const values=rows.map(t=>+t.v),first=+start.slice(0,4),last=+asOf.slice(0,4);
+ return {start,end:asOf,rows:rows.slice(0,6),count:rows.length,months:new Set(rows.map(t=>t.d.slice(0,7))).size,min:values.length?values.reduce((a,b)=>Math.min(a,b),Infinity):null,max:values.length?values.reduce((a,b)=>Math.max(a,b),-Infinity):null,partial:(archives||[]).some(a=>+a.year>=first&&+a.year<=last)};
+}
+function variableRecurringPanel(r){
+ if(!r||r.k!=='out')return '';
+ const F=finInit(),history=variableRecurringHistory(r,F.tx,T,F.archives),owner=stateStorageOwner();
+ const detail=history.count?`<p>Faixa observada: <strong>${BRL(history.min)} a ${BRL(history.max)}</strong> em ${history.count} ${history.count===1?'lançamento vinculado':'lançamentos vinculados'}, em ${history.months} de 12 meses.</p><ul>${history.rows.map(t=>`<li>${datePt(t.d)} · ${BRL(t.v)}</li>`).join('')}</ul><p class="empty">Mostrando os ${history.rows.length} mais recentes.</p>`:'<p>Nenhum lançamento explicitamente vinculado neste período.</p>';
+ const choices=history.rows.length&&owner!==null?`<form class="bar" data-variable-rec="${esc(r.id)}" data-owner="${esc(owner)}" data-current="${esc(String(r.v))}"><label class="lb">Usar valor de um lançamento<select class="in" name="tx" required><option value="">Escolha um lançamento</option>${history.rows.map(t=>`<option value="${esc(t.id)}" data-value="${esc(String(t.v))}" data-date="${esc(t.d)}">${datePt(t.d)} · ${BRL(t.v)}</option>`).join('')}</select></label><button class="pill">Atualizar previsão</button></form>`:'';
+ return `<details class="fin-item-details"><summary>Revisar variação de valor</summary><p>${datePt(history.start)} a ${datePt(history.end)} · somente despesas vinculadas a esta recorrência.${history.partial?' Há dados arquivados no período; a cobertura é parcial.':''}</p>${detail}<p class="empty">A faixa descreve valores registrados, não prevê a próxima cobrança. Despesas sem vínculo ficam fora. Ao escolher um valor, a recorrência e os lembretes vinculados são atualizados; lançamentos já criados preservam os valores anteriores.</p>${choices}</details>`;
+}
+document.addEventListener('submit',e=>{
+ const form=e.target;if(!form?.dataset?.variableRec)return;
+ e.preventDefault();e.stopImmediatePropagation();
+ const F=finInit(),r=F.rec.find(x=>x.id===form.dataset.variableRec),select=form.elements.tx,option=select?.selectedOptions?.[0],item=option&&F.tx.find(x=>x.id===option.value),owner=stateStorageOwner();
+ if(!r||owner===null||owner!==form.dataset.owner||String(r.v)!==form.dataset.current||!item||item.rc!==r.id||item.k!=='out'||String(item.v)!==option.dataset.value||item.d!==option.dataset.date||!(+item.v>0)){toast('Os dados mudaram. Abra a revisão novamente antes de atualizar.');return}
+ const previous=r.v,bills=F.bills.filter(b=>b.rec===r.id).map(b=>({b,value:b.v}));r.v=+item.v;bills.forEach(x=>{x.b.v=r.v});
+ if(!save()){r.v=previous;bills.forEach(x=>{x.b.v=x.value});toast('Não foi possível salvar o valor da recorrência.');return}
+ toast('Previsão atualizada com o valor escolhido.');renderKeepDraft({save:false},form);
+},true);
 function recurringControls(r){
  const next=nextRecurringDate(r);
- if(!next)return '';
- return `<details class="fin-item-details"><summary>Gerenciar recorrência</summary>
+ const review=variableRecurringPanel(r);
+ if(!next)return review;
+ return review+`<details class="fin-item-details"><summary>Gerenciar recorrência</summary>
  <form class="bar" data-rec-schedule="${esc(r.id)}">
  <label class="lb">Alteração<select class="in" name="action">${next.slice(0,7)===T.slice(0,7)?'<option value="skip">Pular este mês</option>':''}<option value="pause">Pausar até…</option><option value="end">Encerrar recorrência</option></select></label>
  <label class="lb" ${next.slice(0,7)===T.slice(0,7)?'hidden':''}>Pausar até<input class="in" type="date" name="until" min="${T}"></label>

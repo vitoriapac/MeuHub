@@ -95,25 +95,50 @@ function cashFlow(o){
  const earmarked=reserveAccountMovements(F,set);
  const reserveAtRisk=pts.find(p=>{const reserved=reservedInAccounts(earmarked,p.d);return p.v<reserved&&(reserved>0||hasExternalReserve)});
  return{start,pts,reserveAtRisk,evs:evs.sort((a,c)=>a.d.localeCompare(c.d)),avg,minP,firstNeg,end:b,H}}
-function nextCashIncome(F,a){
+function futureCashIncomes(F,a){
  const recurring=F.rec.filter(r=>r.k==='in'&&(r.ac||F.acc[0].id)===a.id).flatMap(r=>[...Array(13)].map((_,i)=>{const m=new Date(today.getFullYear(),today.getMonth()+i,1),d=ds(new Date(m.getFullYear(),m.getMonth(),Math.min(+r.day||1,dimOf(m.getFullYear(),m.getMonth())))),id='r_'+r.id+'_'+d.slice(0,7);return d>T&&recurringAllowed(r,d)&&!F.tx.some(t=>t.id===id)?{d,v:r.v}:null}).filter(Boolean));
- return [...F.tx.filter(t=>isIncome(t)&&t.d>T&&accId(t)===a.id),...recurring].sort((x,y)=>x.d.localeCompare(y.d))[0];
+ return [...F.tx.filter(t=>isIncome(t)&&t.d>T&&accId(t)===a.id),...recurring].sort((x,y)=>x.d.localeCompare(y.d));
 }
+function nextCashIncome(F,a){return futureCashIncomes(F,a)[0]}
+function incomeCycleSummary(flow,first,next,reserved){
+ const events=flow.evs.filter(e=>e.d>=first&&e.d<next),start=flow.pts.find(p=>p.d===first),end=flow.pts.filter(p=>p.d<next).at(-1);
+ if(!start||!end)return null;
+ return {balanceAtFirst:r2(start.v),balanceBeforeNext:r2(end.v),outgoing:r2(-events.filter(e=>e.v<0).reduce((sum,e)=>sum+e.v,0)),reserved:r2(reserved),available:r2(end.v-reserved),events};
+}
+function incomeCyclePanel(F,a){
+ const incomes=futureCashIncomes(F,a),first=incomes[0],next=first&&incomes.find(x=>x.d>first.d);
+ const head='<details data-income-cycle><summary>Ciclo entre recebimentos</summary>';
+ if(!first||!next)return head+'<p>Cadastre duas datas futuras de recebimento nesta conta para ver o ciclo.</p></details>';
+ const days=Math.round((new Date(next.d+'T12:00:00')-new Date(T+'T12:00:00'))/864e5);
+ if(days>366)return head+'<p>O segundo recebimento está a mais de 366 dias; a previsão não está disponível para esse intervalo.</p></details>';
+ const flow=cashFlow({days,fac:a.id,vary:false}),end=ds(add(new Date(next.d+'T12:00:00'),-1)),earmarked=reserveAccountMovements(F,new Set([a.id])),reserved=reservedInAccounts(earmarked,end),cycle=incomeCycleSummary(flow,first.d,next.d,reserved);
+ if(!cycle)return head+'<p>Não foi possível calcular este intervalo.</p></details>';
+ const received=r2(incomes.filter(i=>i.d===first.d).reduce((n,i)=>n+(+i.v||0),0));
+ return head+`<p>${esc(a.n)} · de ${datePt(first.d)} até antes de ${datePt(next.d)}.</p>
+ <p>Recebimentos cadastrados na primeira data: <strong>${BRL(received)}</strong>. Saldo previsto após as movimentações desse dia: <strong>${BRL(cycle.balanceAtFirst)}</strong>.</p>
+ <p>Saídas cadastradas no ciclo: <strong>${BRL(cycle.outgoing)}</strong>. Saldo previsto antes da próxima data: <strong>${BRL(cycle.balanceBeforeNext)}</strong> · reserva incluída na conta: <strong>${BRL(cycle.reserved)}</strong> · saldo após descontar a reserva: <strong>${BRL(cycle.available)}</strong>.</p>
+ <details><summary>Ver movimentações consideradas (${cycle.events.length})</summary>${cycle.events.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${datePt(e.d)}</small></div><strong>${e.v<0?'− ':'+ '}${BRL(Math.abs(e.v))}</strong></div>`).join('')||'<p>Nenhuma movimentação no período.</p>'}</details>
+ <p class="empty">A base parte do saldo de hoje e inclui lançamentos futuros, recorrências e contas fixas vinculadas a esta conta. Entradas e saídas da segunda data ficam fora. Faturas sem pagamento agendado, contas sem vínculo e gastos não cadastrados não entram; contas fixas independentes podem coincidir com lançamentos. A reserva é deduzida apenas para mostrar o saldo após reservá-la.</p></details>`;
+}
+let forecastReturnContext=null;
+function forecastReturnPanel(){return forecastReturnContext&&forecastReturnContext.uid===SY.uid?'<div class="wide"><button class="pill" data-forecast-return>Voltar à previsão</button></div>':''}
+document.addEventListener('click',e=>{const source=e.target.closest?.('[data-forecast-origin]');if(source)forecastReturnContext={uid:SY.uid,fmo:S.fmo,fac:S.fac,fvw:S.fvw};const back=e.target.closest?.('[data-forecast-return]');if(!back||!forecastReturnContext||forecastReturnContext.uid!==SY.uid)return;S.view='financas';S.ftab='geral';S.fmo=forecastReturnContext.fmo;S.fac=forecastReturnContext.fac;S.fvw=forecastReturnContext.fvw;forecastReturnContext=null;saveUI();render();document.querySelector('[data-forecast-panel]')?.scrollIntoView({block:'start'})});
 function nextIncomePanel(){
- const F=finInit(),a=F.acc.find(x=>x.id===F.primary&&x.ty!=='card'),head='<div class="panel c2"><h2>Até o próximo recebimento</h2>';
+ const F=finInit(),a=F.acc.find(x=>x.id===F.primary&&x.ty!=='card'),head='<div class="panel c2" data-forecast-panel><h2>Até o próximo recebimento</h2>';
  if(!a)return head+'<p>Escolha uma conta principal em Contas e recorrentes para ver a previsão.</p></div>';
  const next=nextCashIncome(F,a);
  if(!next)return head+`<p>Nenhuma receita futura cadastrada em ${esc(a.n)}.</p></div>`;
  const days=Math.round((new Date(next.d+'T12:00')-new Date(T+'T12:00'))/864e5);if(days>366)return head+'<p>A próxima receita está a mais de 366 dias; a previsão não está disponível para esse intervalo.</p></div>';
  const c=cashFlow({days,fac:a.id,vary:false}),included=c.evs.filter(e=>e.d<next.d||e.v<0),v=c.start+included.reduce((sum,e)=>sum+e.v,0);
- const accounts=new Set(F.acc.filter(x=>x.ty!=='card').map(x=>x.id)),unlinked=F.bills.filter(b=>{const d=nextBillDate(b);return d>=T&&d<=next.d&&billInRange(b,d)&&!accounts.has(b.ac)&&(!b.rec||!F.rec.some(r=>r.id===b.rec))}).length;
- const unplannedCards=F.acc.filter(x=>x.ty==='card').some(card=>Array.from({length:Math.ceil(days/28)+3},(_,i)=>invoice(card,i-1)).some(iv=>iv.due>=T&&iv.due<=next.d&&iv.left>0));
+ const accounts=new Set(F.acc.filter(x=>x.ty!=='card').map(x=>x.id)),unlinkedBills=F.bills.filter(b=>{const d=nextBillDate(b);return d>=T&&d<=next.d&&billInRange(b,d)&&!accounts.has(b.ac)&&(!b.rec||!F.rec.some(r=>r.id===b.rec))}),unlinked=unlinkedBills.length;
+ const cardIssues=F.acc.filter(x=>x.ty==='card').flatMap(card=>Array.from({length:Math.ceil(days/28)+3},(_,i)=>({card,offset:i-1,iv:invoice(card,i-1)})).filter(({iv})=>iv.due>=T&&iv.due<=next.d&&iv.left>0)),unplannedCards=cardIssues.length>0;
  const earmarked=reserveAccountMovements(F,new Set([a.id]));
  const reserved=reservedInAccounts(earmarked,next.d);
  const minimum=Math.min(v-reserved,...c.pts.filter(p=>p.d<next.d).map(p=>p.v-reservedInAccounts(earmarked,p.d)));
  const spendable=Math.max(0,r2(minimum));
- const spending=unlinked||unplannedCards?`<p>Vincule as contas fixas e agende os pagamentos das faturas do período para calcular quanto está livre para gastar.</p>${unplannedCards?'<p>Há faturas com saldo a pagar neste período. <button class="pill" data-a="ftab" data-id="contas">Conferir cartões e faturas</button></p>':''}`:`<p><strong>${BRL(spendable)}</strong> livres para gastos até ${fmt(next.d)} em ${esc(a.n)}.${minimum<0?' Os compromissos previstos já superam o saldo disponível.':''}</p>`;
- return head+spending+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão. <button class="pill" data-v="avisos">Conferir vínculos</button></p>`:''}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)} · Reservado nessa conta: ${BRL(reserved)}.</p><p>O valor livre considera o menor saldo disponível até o recebimento para cobrir os compromissos que vencem antes.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p></div>`}
+ const issues=unlinkedBills.map(b=>`<div class="item"><div class="t">${esc(b.n)}<small>Conta fixa sem vínculo</small></div><button class="pill" data-forecast-origin data-a="att-open" data-kind="bill" data-id="${esc(b.id)}">Vincular conta</button></div>`).join('')+cardIssues.map(({card,offset,iv})=>`<div class="item"><div class="t">${esc(card.n)}<small>Fatura em ${datePt(iv.due)} · ${BRL(iv.left)}</small></div><button class="pill" data-forecast-origin data-a="overview-card" data-id="${esc(card.id)}" data-o="${offset}">Conferir fatura</button></div>`).join('');
+ const spending=unlinked||unplannedCards?`<p>Vincule as contas fixas e agende os pagamentos das faturas do período para calcular quanto está livre para gastar.</p>${issues}`:`<p><strong>${BRL(spendable)}</strong> livres para gastos até ${fmt(next.d)} em ${esc(a.n)}.${minimum<0?' Os compromissos previstos já superam o saldo disponível.':''}</p>`;
+ return head+spending+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão.</p>`:''}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)} · Reservado nessa conta: ${BRL(reserved)}.</p><p>O valor livre considera o menor saldo disponível até o recebimento para cobrir os compromissos que vencem antes.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p>${incomeCyclePanel(F,a)}</div>`}
 function monthCashPanel(f,account){
  const title='<h2>Fluxo de caixa do mês</h2>';
  const shell=content=>`<section class="panel finance-month-flow">${title}${content}</section>`;

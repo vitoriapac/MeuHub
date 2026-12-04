@@ -41,16 +41,20 @@ function statementComparison(F,account,date,bank){
 function statementBalancePanel(F,account){
  const valid=typeof account.stmtDate==='string'&&Number.isFinite(account.stmtFin);
  const comparison=valid?statementComparison(F,account,account.stmtDate,account.stmtFin):null;
+ const checkpoint=account.statementCheckpoint,checkpointValid=checkpoint&&pdate(checkpoint.date,'ymd')===checkpoint.date&&Number.isFinite(checkpoint.balance),suggested=checkpointValid?ds(add(new Date(checkpoint.date+'T12:00:00'),1)):'',checkpointNow=checkpointValid?statementComparison(F,account,checkpoint.date,checkpoint.balance):null;
  return `<details id="statement-${esc(account.id)}"><summary>Conferir saldo com extrato</summary>
  ${comparison?`<p>${datePt(account.stmtDate)} · Banco ${BRL(comparison.bank)} · MeuHub ${BRL(comparison.ledger)} · Diferença ${BRL(comparison.difference)}</p>
  ${comparison.difference?`<button class="pill" data-a="statement-review" data-id="${esc(account.id)}">Conferir lançamentos deste mês até essa data</button>
  <form class="bar" data-statement-adjust="${esc(account.id)}"><label><input type="checkbox" name="confirm" required> Conferi o extrato e quero ajustar o saldo inicial em ${BRL(comparison.difference)}</label><input type="hidden" name="date" value="${esc(account.stmtDate)}"><input type="hidden" name="difference" value="${comparison.difference}"><button class="pill" data-statement-adjust-submit type="submit" data-id="${esc(account.id)}">Ajustar saldo inicial</button></form>`:'<p>Os saldos conferem.</p>'}`:
  valid?'<p>Restaure os anos arquivados que afetam a data antes de comparar.</p>':'<p>Informe o saldo final e a data de encerramento do extrato.</p>'}
+ ${comparison&&!comparison.difference?`<button type="button" class="pill" data-statement-checkpoint="${esc(account.id)}">Guardar como referência conferida</button>`:''}${checkpointValid?`<p class="empty">Referência conferida em ${datePt(checkpoint.date)}: ${BRL(checkpoint.balance)}. ${checkpointNow?checkpointNow.difference?'O saldo registrado nessa data mudou; diferença atual: '+BRL(checkpointNow.difference)+'. Confira antes de continuar.':'O saldo registrado nessa data continua igual.':'Histórico arquivado impede a comparação; restaure os anos necessários.'}</p>`:''}
  <form class="bar" data-statement-balance="${esc(account.id)}">
  <label class="lb">Data do saldo<input class="in" name="date" type="date" max="${T}" value="${valid?esc(account.stmtDate):Number.isFinite(account.stmtFin)?'':T}" required></label>
  <label class="lb">Saldo final do banco<input class="in" name="balance" data-fin-private inputmode="decimal" value="${Number.isFinite(account.stmtFin)?esc(account.stmtFin):''}" required></label>
- <button class="pill">Comparar saldos</button></form></details>`;
+ <button class="pill">Comparar saldos</button></form>
+ <details><summary>Conferir intervalo de lançamentos</summary><form class="bar" data-statement-range="${esc(account.id)}"><label class="lb">De<input class="in" type="date" name="start" value="${suggested&&suggested<=T?esc(suggested):''}" required max="${T}"></label><label class="lb">Até<input class="in" type="date" name="end" value="${valid&&(!suggested||suggested> T||account.stmtDate>=suggested)?esc(account.stmtDate):T}" required max="${T}"></label><button class="pill">Conferir intervalo</button></form></details></details>`;
 }
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-statement-checkpoint]');if(!b)return;const F=finInit(),a=F.acc.find(x=>x.id===b.dataset.statementCheckpoint&&x.ty!=='card'),c=a&&pdate(a.stmtDate,'ymd')===a.stmtDate&&Number.isFinite(a.stmtFin)&&statementComparison(F,a,a.stmtDate,a.stmtFin);if(!c||c.difference!==0){toast('O saldo mudou. Compare novamente antes de guardar a referência.');return}const old=a.statementCheckpoint;a.statementCheckpoint={date:a.stmtDate,balance:a.stmtFin};if(!save()){if(old)a.statementCheckpoint=old;else delete a.statementCheckpoint;toast('Não foi possível guardar a referência.');return}render({save:false});const d=document.getElementById('statement-'+a.id);if(d)d.open=true;toast('Referência conferida guardada.')});
 function saveStatementBalance(form,values){
  const F=finInit(),account=F.acc.find(a=>a.id===form.dataset.statementBalance&&a.ty!=='card');
  const amount=num(values.balance),date=pdate(values.date,'ymd');
@@ -71,15 +75,17 @@ function adjustStatementBalance(form,values){
  if(!save()){a.ini=before;toast('Não foi possível salvar o ajuste.');return 'stop'}
  toast('Saldo inicial ajustado.');
 }
-function openStatementReview(id){
+function openStatementReview(id,start='',end=''){
  const a=finInit().acc.find(x=>x.id===id);
- if(!a||!a.stmtDate||!statementComparison(finInit(),a,a.stmtDate,a.stmtFin))return;
- const month=a.stmtDate.slice(0,7);
+ if(!a)return;const cutoff=end||a.stmtDate;
+ if(!cutoff||pdate(cutoff,'ymd')!==cutoff||cutoff>T||start&&(pdate(start,'ymd')!==start||start>cutoff)||finInit().archives.some(x=>Number(x.year)>=Number((start||cutoff).slice(0,4)))){toast('Confira as datas e restaure anos arquivados que afetem o intervalo.');return}
+ if(!start&&!statementComparison(finInit(),a,a.stmtDate,a.stmtFin))return;
+ const month=cutoff.slice(0,7);
  FED=null;
  S.view='financas';S.ftab='lanc';S.fvw='mes';S.fac=id;S.fcat='';S.fkd='';FQ='';FTAG='';FRECON='pending';
  S.fmo=(+month.slice(0,4)-today.getFullYear())*12+Number(month.slice(5))-1-today.getMonth();
- ANALYSIS_CUT=a.stmtDate;
- financeReviewStart(month,id,a.stmtDate);
+ ANALYSIS_CUT=cutoff;
+ financeReviewStart(month,id,cutoff,start);
  saveUI();
  render();
 }
