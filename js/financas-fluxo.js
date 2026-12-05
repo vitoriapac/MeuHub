@@ -129,11 +129,43 @@ function forecastCoverage(bills,cards){
  if(cards)missing.push(`${cards} ${cards===1?'fatura sem pagamento agendado':'faturas sem pagamento agendado'}`);
  return missing.length?`Fora da previsão: ${missing.join(' e ')}.`:'Nenhuma conta fixa sem vínculo ou fatura sem pagamento agendado foi identificada no período; gastos não cadastrados ficam de fora.';
 }
+function forecastBasis(F,account,start){
+ const a=F.acc.find(x=>x.id===account&&x.ty!=='card');if(!a)return null;
+ const set=new Set([account]),rows=F.tx.filter(t=>t.d<=start&&cashDelta(t,set)!==0).map(t=>[t.id,t.d,t.k,accId(t),t.to||'',+t.v]).sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b)));
+ return JSON.stringify({initial:+a.ini||0,rows,archives:F.archives||[]});
+}
+function forecastFingerprint(F){
+ const input=JSON.stringify([F.primary,F.acc,F.tx,F.rec,F.bills,F.archives]);let h=2166136261;for(let i=0;i<input.length;i++)h=Math.imul(h^input.charCodeAt(i),16777619);return (h>>>0).toString(16);
+}
+function forecastOverlaps(F,account,end){
+ return F.bills.flatMap(b=>{const d=nextBillDate(b);if(d<T||d>end||!billInRange(b,d)||b.rec&&F.rec.some(r=>r.id===b.rec)||b.ac&&b.ac!==account)return [];return F.tx.filter(t=>isExpense(t)&&accId(t)===account&&t.d===d&&+t.v===+b.v&&norm(t.t||'')===norm(b.n||'')&&norm(b.n||'')).map(t=>({b,t,d}))});
+}
+function forecastActual(snapshot){
+ if(T<=snapshot.end)return {reason:'open'};
+ const F=finInit(),basis=forecastBasis(F,snapshot.account,snapshot.start);
+ if(!basis||basis!==snapshot.basis)return {reason:'base-changed'};
+ const set=new Set([snapshot.account]),by={};
+ for(const t of F.tx){if(t.d<=snapshot.start||t.d>snapshot.end)continue;const v=cashDelta(t,set);if(t.d===snapshot.end&&v>0)continue;by[t.d]=(by[t.d]||0)+v}
+ let value=snapshot.startBalance,minimum=value;
+ for(const day of Object.keys(by).sort()){value+=by[day];minimum=Math.min(minimum,value)}
+ return {minimum:r2(minimum),difference:r2(minimum-snapshot.predicted)};
+}
+function saveForecastSnapshot(){
+ const F=finInit(),a=F.acc.find(x=>x.id===F.primary&&x.ty!=='card'),next=a&&nextCashIncome(F,a);if(!next)return false;
+ const days=Math.round((new Date(next.d+'T12:00')-new Date(T+'T12:00'))/864e5);if(days<1||days>366)return false;
+ const c=cashFlow({days,fac:a.id,vary:false}),included=c.evs.filter(e=>e.d<next.d||e.v<0),end=c.start+included.reduce((n,e)=>n+e.v,0),predicted=r2(Math.min(end,...c.pts.filter(p=>p.d<next.d).map(p=>p.v))),basis=forecastBasis(F,a.id,T);
+ if(!basis)return false;
+ (F.forecasts||(F.forecasts=[])).push({id:uid()+uid(),account:a.id,start:T,end:next.d,startBalance:r2(c.start),predicted,basis,inputSig:forecastFingerprint(F),at:Date.now()});return true;
+}
+function forecastHistoryPanel(F){
+ const rows=[...(F.forecasts||[])].sort((a,b)=>b.at-a.at).slice(0,10);
+ return `<details><summary>Previsões salvas (${rows.length})</summary>${rows.map(s=>{const r=forecastActual(s),status=r.reason==='open'?'Aguardando o fim do período.':r.reason==='base-changed'?'Base inicial alterada ou conta indisponível; comparação suspensa.':`Menor saldo pelos lançamentos atuais: ${BRL(r.minimum)} · diferença: ${BRL(r.difference)}.`;return `<div class="item"><div class="t">${datePt(s.start)} a ${datePt(s.end)} · ${esc(accName(s.account))}<small>Guardada em ${esc(new Date(s.at).toLocaleString('pt-BR'))}. Mínimo previsto: ${BRL(s.predicted)}. ${status} ${s.inputSig&&s.inputSig!==forecastFingerprint(F)?'Dados financeiros mudaram desde a captura.':''}</small></div></div>`}).join('')||'<p class="empty">Nenhuma previsão salva.</p>'}<p class="empty">Usa os lançamentos atuais por data, não um saldo bancário conferido. A previsão usa apenas dados cadastrados e pode excluir contas e faturas. A entrada do dia do recebimento fica fora; alterações retroativas após a data inicial podem mudar a comparação.</p></details>`;
+}
 function nextIncomePanel(){
  const F=finInit(),a=F.acc.find(x=>x.id===F.primary&&x.ty!=='card'),head='<div class="panel c2" data-forecast-panel><h2>Até o próximo recebimento</h2>';
- if(!a)return head+'<p>Escolha uma conta principal em Contas e recorrentes para ver a previsão.</p></div>';
+ if(!a)return head+'<p>Escolha uma conta principal em Contas e recorrentes para ver a previsão.</p>'+forecastHistoryPanel(F)+'</div>';
  const next=nextCashIncome(F,a);
- if(!next)return head+`<p>Nenhuma receita futura cadastrada em ${esc(a.n)}.</p></div>`;
+ if(!next)return head+`<p>Nenhuma receita futura cadastrada em ${esc(a.n)}.</p>${forecastHistoryPanel(F)}</div>`;
  const days=Math.round((new Date(next.d+'T12:00')-new Date(T+'T12:00'))/864e5);if(days>366)return head+'<p>A próxima receita está a mais de 366 dias; a previsão não está disponível para esse intervalo.</p></div>';
  const c=cashFlow({days,fac:a.id,vary:false}),included=c.evs.filter(e=>e.d<next.d||e.v<0),v=c.start+included.reduce((sum,e)=>sum+e.v,0);
  const accounts=new Set(F.acc.filter(x=>x.ty!=='card').map(x=>x.id)),unlinkedBills=F.bills.filter(b=>{const d=nextBillDate(b);return d>=T&&d<=next.d&&billInRange(b,d)&&!accounts.has(b.ac)&&(!b.rec||!F.rec.some(r=>r.id===b.rec))}),unlinked=unlinkedBills.length;
@@ -142,10 +174,15 @@ function nextIncomePanel(){
  const reserved=reservedInAccounts(earmarked,next.d);
  const minimum=Math.min(v-reserved,...c.pts.filter(p=>p.d<next.d).map(p=>p.v-reservedInAccounts(earmarked,p.d)));
  const spendable=Math.max(0,r2(minimum));
+ const historyStart=ds(add(today,-60)),variable=F.tx.filter(t=>isExpense(t)&&!t.rc&&!t.pc&&accId(t)===a.id&&t.d>historyStart&&t.d<=T),months=new Set(variable.map(t=>t.d.slice(0,7))).size;
+ const avg=variable.reduce((sum,t)=>sum+(+t.v||0),0)/60;
+ const withVariable=months>=2?Math.min(v-reserved-avg*days,...c.pts.filter(p=>p.d<next.d).map((p,i)=>p.v-reservedInAccounts(earmarked,p.d)-avg*i)):null;
+ const scenario=`<details><summary>Comparar cenário com gastos variáveis</summary><p>Base: menor saldo disponível ${BRL(minimum)}. Histórico: ${variable.length} ${variable.length===1?'lançamento':'lançamentos'} em ${months} ${months===1?'mês':'meses'} com registros, de ${datePt(historyStart)} a ${datePt(T)}. A média divide o total por 60 dias; meses com registros podem estar incompletos.</p>${withVariable===null?'<p>Registre despesas variáveis em pelo menos dois meses para calcular este cenário.</p>':`<p>Com média de ${BRL(avg)} por dia, o menor saldo estimado seria ${BRL(withVariable)}. É uma simulação: gastos futuros cadastrados podem coincidir com essa média, e despesas não registradas não entram.</p>`}${unlinked||unplannedCards?'<p>Contas sem vínculo ou faturas sem pagamento agendado também ficam fora dos dois cenários; confira antes de decidir.</p>':''}${F.archives?.length?'<p>Há dados financeiros arquivados; a média usa somente lançamentos disponíveis.</p>':''}</details>`;
  const issues=unlinkedBills.map(b=>`<div class="item"><div class="t">${esc(b.n)}<small>Conta fixa sem vínculo</small></div><button class="pill" data-forecast-origin data-a="att-open" data-kind="bill" data-id="${esc(b.id)}">Vincular conta</button></div>`).join('')+cardIssues.map(({card,offset,iv})=>`<div class="item"><div class="t">${esc(card.n)}<small>Fatura em ${datePt(iv.due)} · ${BRL(iv.left)}</small></div><button class="pill" data-forecast-origin data-a="overview-card" data-id="${esc(card.id)}" data-o="${offset}">Conferir fatura</button></div>`).join('');
  const coverage=forecastCoverage(unlinked,cardIssues.length);
+ const overlaps=forecastOverlaps(F,a.id,next.d),overlapPanel=overlaps.length?`<details><summary>Possíveis registros sobrepostos (${overlaps.length})</summary><p>Conta fixa e despesa com mesmo nome, valor e data. Confirme se representam o mesmo pagamento; nada é associado ou removido automaticamente.</p>${overlaps.map(({b,t,d})=>`<div class="item"><div class="t">${esc(b.n)} · ${datePt(d)} · ${BRL(b.v)}<small>Conta fixa e lançamento agendado</small></div><button class="pill" data-forecast-origin data-a="att-open" data-kind="bill" data-id="${esc(b.id)}">Ver conta fixa</button><button class="pill" data-forecast-origin data-a="finance-review-open" data-id="${esc(t.id)}">Ver lançamento</button></div>`).join('')}</details>`:'';
  const spending=unlinked||unplannedCards?`<p>${coverage} Vincule as contas fixas e agende os pagamentos das faturas do período para calcular quanto está livre para gastar.</p>${issues}`:`<p><strong>${BRL(spendable)}</strong> livres para gastos até ${fmt(next.d)} em ${esc(a.n)}.${minimum<0?' Os compromissos previstos já superam o saldo disponível.':''}</p><p class="empty">${coverage}</p>`;
- return head+spending+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão.</p>`:''}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)} · Reservado nessa conta: ${BRL(reserved)}.</p><p>O valor livre considera o menor saldo disponível até o recebimento para cobrir os compromissos que vencem antes.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p>${incomeCyclePanel(F,a)}</div>`}
+ return head+spending+`<p>Estimativa antes de receber em ${fmt(next.d)}: <strong>${BRL(v)}</strong> em ${esc(a.n)}.</p>${unlinked?`<p>${unlinked} ${unlinked===1?'conta fixa sem conta de pagamento fica':'contas fixas sem conta de pagamento ficam'} fora da previsão.</p>`:''}${overlapPanel}<button class="pill" data-a="forecast-save">Guardar previsão para comparar depois</button>${forecastHistoryPanel(F)}${scenario}<details><summary>Como esta previsão foi calculada</summary><p>Saldo de partida: ${BRL(c.start)}.</p>${included.map(e=>`<div class="item"><div class="t">${esc(e.t)}<small>${fmt(e.d)}</small></div><span>${e.v<0?'−':'+'} ${BRL(Math.abs(e.v))}</span></div>`).join('')||'<p class="empty">Nenhuma movimentação prevista no período.</p>'}<p>Total estimado: ${BRL(v)} · Reservado nessa conta: ${BRL(reserved)}.</p><p>O valor livre considera o menor saldo disponível até o recebimento para cobrir os compromissos que vencem antes.</p></details><p class="empty">O saldo de partida inclui lançamentos de hoje. A estimativa inclui despesas previstas até a data, inclusive no dia do recebimento; entradas nesse dia não entram. Não inclui faturas sem pagamento agendado nem contas sem conta de pagamento vinculada; confira esses valores. Contas fixas independentes podem coincidir com lançamentos; confira possíveis duplicatas. Gastos ainda não cadastrados não entram.</p>${incomeCyclePanel(F,a)}</div>`}
 function monthCashPanel(f,account){
  const title='<h2>Fluxo de caixa do mês</h2>';
  const shell=content=>`<section class="panel finance-month-flow">${title}${content}</section>`;

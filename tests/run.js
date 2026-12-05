@@ -133,6 +133,59 @@ async function main() {
 
   const backupDecision = `(async()=>{const end=Date.now()+3000;let button;while(!(button=document.querySelector('[data-a=backup-apply]'))&&Date.now()<end)await new Promise(r=>setTimeout(r,25));if(!button)throw Error('Confirmação do backup ausente: '+document.querySelector('#bkmsg')?.textContent);button.click()})()`;
   const scenarios = [
+    ['inteligência respeita registros, cobertura e conferência manual', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const d=ds(add(today,3));S.tasks=[{id:'a',t:'A',pj:'Casa',done:true,actualDur:20},{id:'b',t:'B',pj:'Casa',done:true,actualDur:40},{id:'c',t:'C',pj:'Casa',done:true,actualDur:30},{id:'d',t:'D',pj:'Casa',done:false}];const hint=taskDurationSuggestion('casa','d'),few=taskDurationSuggestion('casa','a');S.fin.acc=[{id:'bank',n:'Conta',ty:'cc',ini:100}];S.fin.primary='bank';S.fin.rec=[];S.fin.bills=[{id:'bill',n:'Água',v:25,day:+d.slice(8),ac:'bank'}];S.fin.tx=[{id:'tx',t:'Água',k:'out',v:25,d,ac:'bank'}];const before=JSON.stringify(S.fin),pairs=forecastOverlaps(S.fin,'bank',d).length,same=before===JSON.stringify(S.fin);S.fin.tx.push({id:'other',t:'Almoço',k:'out',v:75,d:T,cat:'Comida',ac:'bank'},{id:'missing',t:'Outro',k:'out',v:25,d:T,ac:'bank'});S.fmo=0;S.fac='';const coverage=analysisCategories();const old=forecastFingerprint(S.fin);S.fin.tx[0].v=26;const changed=old!==forecastFingerprint(S.fin);return {hint,few,pairs,same,coverage,changed,valid:validBackup(pick())}})()`);
+      assert.match(r.hint,/20 a 40 minutos/);assert.equal(r.few,'');assert.equal(r.pairs,1);assert.ok(r.same);assert.match(r.coverage,/1 de 2 despesas sem categoria/);assert.match(r.coverage,/25% do valor bruto/);assert.ok(r.changed);assert.ok(r.valid);
+    }],
+    ['tempo realizado de tarefa é opcional, editável e preservado no backup', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{S.tasks=[{id:'time',t:'Estudar',pj:'Curso',done:true,p:'m'}];S.view='tarefas';S.tmode='list';ED={t:'tk',id:'time'};render();const form=document.querySelector('#ftk-edit');form.elements.actualDur.value='45';form.requestSubmit();const saved=S.tasks[0].actualDur,valid=validBackup(pick());ED={t:'tk',id:'time'};render();document.querySelector('#ftk-edit').elements.actualDur.value='';document.querySelector('#ftk-edit').requestSubmit();return {saved,valid,cleared:S.tasks[0].actualDur}})()`);assert.deepEqual(r,{saved:45,valid:true,cleared:0});
+    }],
+    ['plano semanal guardado compara tarefas sem alterar prazos', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{const start=ds(add(today,-((today.getDay()+6)%7))),end=ds(add(new Date(start+'T12:00'),6));S.tasks=[{id:'a',t:'A',hd:T,due:end,done:false},{id:'b',t:'B',hd:T,due:end,done:false}];S.view='hoje';render();document.querySelector('[data-a=review-save-plan]').click();const snapshot=S.rev[start].planSnapshots[0];S.tasks[0].done=true;S.tasks[0].dd=T;S.tasks[1].hd=ds(add(today,14));const result=weeklyPlanOutcome(snapshot,start,end);return {result,due:S.tasks[1].due,end,valid:validBackup(pick())}})()`);assert.deepEqual(r.result,{total:2,done:1,moved:1,pending:0,missing:0});assert.equal(r.due,r.end);assert.ok(r.valid);
+    }],
+    ['previsão salva compara período encerrado e detecta base alterada', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{const oldToday=today,oldT=T;try{today=new Date(2026,0,1,12);T=ds(today);S.fin.acc=[{id:'a',n:'Conta',ty:'cc',ini:1000}];S.fin.primary='a';S.fin.tx=[{id:'i',t:'Receita',k:'in',v:500,d:'2026-01-05',ac:'a'}];S.fin.bills=[];S.fin.rec=[];S.view='financas';S.ftab='geral';render();document.querySelector('[data-a=forecast-save]').click();const saved=S.fin.forecasts[0],valid=validBackup(pick());S.fin.tx.push({id:'x',t:'Mercado',k:'out',v:100,d:'2026-01-03',ac:'a'});today=new Date(2026,0,6,12);T=ds(today);const compared=forecastActual(saved),unchanged=saved.predicted;S.fin.acc[0].ini=900;const stale=forecastActual(saved);return {valid,compared,unchanged,stale}}finally{today=oldToday;T=oldT}})()`);assert.ok(r.valid);assert.equal(r.compared.minimum,900);assert.equal(r.unchanged,1000);assert.equal(r.stale.reason,'base-changed');
+    }],
+    ['histórico de leitura permite corrigir e remover registros', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{const old=ds(add(today,-5));S.reads=[{id:'r',t:'Livro',k:'livro',st:'a',pages:200,page:50,pageHistory:{[old]:20,[T]:50}}];S.view='leituras';RD.tab='collection';render();const f=document.querySelector('[data-rd-history=r]');f.elements.day.value=old;f.elements.page.value='30';f.requestSubmit();const changed=S.reads[0].pageHistory[old];const remove=document.querySelector('[data-a=rd-history-remove][data-day="'+old+'"]');remove.click();return {changed,removed:!Object.hasOwn(S.reads[0].pageHistory,old),current:S.reads[0].pageHistory[T],valid:validBackup(pick())}})()`);assert.deepEqual(r,{changed:30,removed:true,current:50,valid:true});
+    }],
+    ['comparação de preços exige unidades compatíveis', async () => {
+      await fresh();await login('A');const r=await ev(`(()=>{const a={t:'Arroz',unit:'kg',qty:1,actualCents:900},b={t:'Arroz',unit:'kg',qty:2,actualCents:1200},c={...b,unit:'un'},d={...b,unit:''};return {same:shoppingComparable(a,b),different:shoppingComparable(a,c),missing:shoppingComparable(a,d)}})()`);assert.deepEqual(r,{same:true,different:false,missing:false});
+    }],
+    ['registro opcional de leitura persiste e integra o backup', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{S.reads=[{id:'r',t:'Livro',k:'livro',st:'a',pages:200,page:50,p:25}];S.view='leituras';RD.tab='collection';render();document.querySelector('[data-a=rd-log-page][data-id=r]').click();const item=S.reads[0],saved=JSON.parse(localStorage.getItem('hub-v1')).reads[0],backup=pick(),bad=JSON.parse(JSON.stringify(backup));bad.reads[0].pageHistory={'2026-02-30':20};return {page:item.page,history:item.pageHistory[T],saved:saved.pageHistory[T],valid:validBackup(backup),invalid:validBackup(bad)}})()`);
+      assert.deepEqual(r,{page:50,history:50,saved:50,valid:true,invalid:false});
+    }],
+    ['mudanças financeiras comparam períodos e explicam cobertura', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{S.fmo=0;S.fac='';const day=n=>ds(new Date(today.getFullYear(),today.getMonth()+n,1));S.fin.tx=[{id:'a',t:'Mercado',k:'out',v:200,d:day(0),cat:'Mercado',ac:'main'},{id:'b',t:'Mercado',k:'out',v:100,d:day(-1),cat:'Mercado',ac:'main'},{id:'c',t:'Mercado',k:'out',v:100,d:day(-2),cat:'Mercado',ac:'main'}];S.view='financas';S.ftab='analise';render();const d=document.querySelector('[data-analysis-recent]');return {text:d?.textContent||'',action:!!d?.querySelector('[data-a=analysis-extract]')}})()`);
+      assert.match(r.text,/2 de 3 meses/);assert.match(r.text,/R\$\s*100,00/);assert.match(r.text,/R\$\s*200,00/);assert.ok(r.action);
+    }],
+    ['cenário de caixa informa base e não altera os dados', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const old1=ds(add(today,-55)),old2=ds(add(today,-20)),future=ds(add(today,10));S.fin.acc=[{id:'a',n:'Conta',ty:'cc',ini:1000}];S.fin.primary='a';S.fin.tx=[{id:'x',t:'Compra 1',k:'out',v:60,d:old1,ac:'a',cat:'Outros'},{id:'y',t:'Compra 2',k:'out',v:60,d:old2,ac:'a',cat:'Outros'},{id:'z',t:'Salário',k:'in',v:1000,d:future,ac:'a'}];S.fin.bills=[];S.fin.rec=[];const before=JSON.stringify(S.fin),html=nextIncomePanel();return {before,same:before===JSON.stringify(S.fin),html}})()`);
+      assert.ok(r.same);assert.match(r.html,/2 lançamentos em 2 meses/);assert.match(r.html,/menor saldo estimado seria/);assert.match(r.html,/R\$\s*860,00/);assert.match(r.html,/podem coincidir/);
+    }],
+    ['análises usam registros explícitos e preservam dados ao comparar', async () => {
+      await fresh();await login('A');
+      const r=await ev(`(()=>{const day=ds(add(today,-10)),read={id:'r',t:'Livro',k:'livro',st:'a',pages:200,page:50,p:25};S.reads=[read];const missing=readPaceInfo(read);read.pageHistory={[day]:20,[T]:50};const pace=readPaceInfo(read),valid=validBackup(pick());const base={reads:[{id:'r'}]},left={reads:[{id:'r',pageHistory:{[day]:20}}]},right={reads:[{id:'r',pageHistory:{[T]:50}}]},merged=merge3(base,left,right,[]);const before=JSON.stringify(S.reads);S.view='leituras';render();const unchanged=before===JSON.stringify(S.reads);read.pageHistory[ds(add(today,-5))]=10;const reversed=readPaceInfo(read);return {missing,pace,reversed,valid,history:merged.reads[0].pageHistory,day,today:T,unchanged}})()`);
+      assert.match(r.missing,/pelo menos dois dias/);assert.match(r.pace,/3 pág.\/dia/);assert.match(r.reversed,/registros crescentes/);assert.ok(r.valid&&r.unchanged);assert.equal(r.history[r.day],20);assert.equal(r.history[r.today],50);
+    }],
+    ['lembretes e finanças mantêm ações após simplificar a interface', async () => {
+      await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      try{const r=await ev(`(()=>{S.rem={on:true,hh:'00:00',hab:true,tk:false,fat:false};S.habits=[{id:'h',n:'Água',log:{}}];S.view='avisos';render();refreshDailySummary();const digest=document.querySelector('#daily-summary'),dismiss=!!digest.querySelector('[data-a=dismiss-digest]'),duplicate=!!digest.querySelector('p');S.view='financas';S.ftab='contas';render();const row=document.querySelector('.account-row'),options=row.querySelector('.account-options');options.open=true;const actions=!!options.querySelector('[data-a=delacc]')&&!!options.querySelector('[data-acc-edit]'),statement=!!row.querySelector('[data-statement-form], [data-statement-range], details');S.fin.tx=[];S.ftab='analise';render();const category=document.querySelector('#finance-category-analysis').parentElement,empty=category.textContent.includes('Sem despesas nos dois períodos.')&&!category.querySelector('.analysis-net');return {dismiss,duplicate,actions,statement,empty,overflow:document.documentElement.scrollWidth>innerWidth}})()`);assert.ok(r.dismiss&&!r.duplicate&&r.actions&&r.statement&&r.empty&&!r.overflow,JSON.stringify(r))}finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
+    ['rotina, diário e links mantêm escolhas e edição acessíveis', async () => {
+      await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      try{const r=await ev(`(()=>{S.view='rotina';rtOpen('m');render();const progress=document.querySelector('.rt-progress').textContent;document.querySelector('[data-a=rtmood][data-k=m][data-id="4"]').click();const routine=rtFeel(T,'m','m')===4&&document.querySelector('[data-a=rtmood][data-k=m][data-id="4"]').getAttribute('aria-pressed')==='true';S.view='diario';S.dvw='dia';render();document.querySelector('[data-a=mood][data-k=e][data-id="3"]').click();const diary=S.dia[T].e===3&&!!document.querySelector('.diary-writing [data-dk=a]');S.links=[{id:'l',n:'Site',u:'https://example.com',c:'b',cat:'Outros'}];S.view='links';render();const details=document.querySelector('#link-create'),closed=!details.open;document.querySelector('[data-a=ed][data-t=lk]').click();const editing=document.querySelector('#link-create').open&&document.querySelector('#flk [name=n]').value==='Site';return {progress,routine,diary,closed,editing,overflow:document.documentElement.scrollWidth>innerWidth}})()`);assert.match(r.progress,/Etapa 1 de 5/);assert.ok(r.routine&&r.diary&&r.closed&&r.editing&&!r.overflow,JSON.stringify(r))}finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
+    ['hierarquia visual preserva ações de metas, projetos e leituras', async () => {
+      await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:1,mobile:true});
+      try{const r=await ev(`(()=>{S.tasks=[{id:'t',t:'Preparar viagem',done:false,p:'m'}];S.metas=[{id:'g',t:'Viagem',ini:T,kr:[]}];S.projects=[{id:'p',t:'Viagem',status:'active',nextTask:'t',refs:[{id:'tk:t'}]}];S.view='metas';render();const options=document.querySelector('.goal-options');options.open=true;const goal=!!options.querySelector('[data-meta-edit=g]')&&!!options.querySelector('[data-goal-review=g]');S.view='projetos';render();const next=document.querySelector('.project-next-summary [data-a=project-open]'),label=next?.textContent;next?.click();const navigated=S.view==='tarefas';S.view='leituras';S.reads=[];RD.tab='collection';render();const create=!!document.querySelector('#read-create summary')&&!document.querySelector('.read-collection-empty [data-a=focusform]');return {goal,label,navigated,create,overflow:document.documentElement.scrollWidth>innerWidth}})()`);assert.ok(r.goal&&r.navigated&&r.create&&!r.overflow,JSON.stringify(r));assert.equal(r.label,'Preparar viagem')}finally{await b.send('Emulation.clearDeviceMetricsOverride')}
+    }],
     ['pendência de sincronização no celular não desloca conteúdo', async () => {
       await fresh();await login('A');await b.send('Emulation.setDeviceMetricsOverride',{width:320,height:812,deviceScaleFactor:1,mobile:true});try{const r=await ev(`(()=>{S.focus='Mudança';syncSoon();const more=document.querySelector('#mobile-bar [data-a=more]');return {alert:document.querySelector('#mobile-sync-alert').hidden,label:more?.getAttribute('aria-label'),pending:more?.dataset.syncPending}})()`);assert.ok(r.alert);assert.match(r.label,/pendentes/i);assert.strictEqual(r.pending,'true')}finally{await b.send('Emulation.clearDeviceMetricsOverride')}
     }],
@@ -1317,7 +1370,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
         context.querySelector('[data-a=context-pin]').click();
         return {visible,linked:lkOf('tk:a'),saved:S.rev[week].step_tasks===true,progress};
       })()`);
-      assert.ok(r.visible&&r.saved);assert.deepEqual(r.linked,['nt:n']);assert.match(r.progress,/1 de 5/);
+      assert.ok(r.visible&&r.saved);assert.deepEqual(r.linked,['nt:n']);assert.match(r.progress,/1 de 6/);
     }],
     ['evolução MeuHub: confirma associação do extrato e preserva a despesa', async () => {
       await fresh();await login('A');
@@ -5284,7 +5337,7 @@ assert.ok(result);assert.match(result.before,/Compra a/);assert.match(result.bef
       })()`);
       assert.match(r.thumbSrc, /covers\.openlibrary\.org\/b\/id\/12345-S\.jpg/);
       assert.match(r.b1Text, /Faltam 300 pág\./);
-      assert.match(r.b1Text, /~10 pág\.\/dia/);
+      assert.match(r.b1Text, /pelo menos dois dias/);
       assert.strictEqual(r.sortedByRating[0], 'rd:f2');
       assert.deepStrictEqual(r.fav5Ids, ['rd:f2', 'rd:f1']);
       assert.deepStrictEqual(r.ficcaoIds, ['rd:b1']);

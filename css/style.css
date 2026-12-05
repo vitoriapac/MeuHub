@@ -988,6 +988,15 @@ html[data-priv="1"] [data-fin-private]:not(:focus){-webkit-text-security:disc}
 .account-controls details[open]{flex-basis:100%}
 .analysis-jump{gap:var(--space-3);margin:0}
 .analysis-jump a.pill{background:none;border:0;color:var(--text-section);padding:var(--space-1) 0;text-decoration:underline;text-underline-offset:3px}
+.analysis-jump{column-gap:var(--space-4);row-gap:var(--space-1)}
+.analysis-jump>span{color:var(--text-section);font-size:var(--type-small);font-weight:600}
+.account-options{min-width:0;max-width:100%}
+.account-options>summary{cursor:pointer}
+.account-options[open]>button,.account-options[open]>details{margin-top:var(--space-2)}
+#fin-accounts .account-total{font-size:var(--type-body);margin-block:var(--space-2) var(--space-3)}
+#fin-accounts .account-total strong{font-size:var(--type-title)}
+#finance-budgets>.empty,.reserve-intro{max-width:62ch;color:var(--text-section)}
+@media(max-width:600px){#fin-accounts>.top{gap:var(--space-2);margin-bottom:var(--space-2)}#fin-accounts>.top .pill{font-size:var(--type-small);padding-inline:var(--space-3)}.account-options{flex-basis:100%}}
 .finance-header~.cards .panel h2:not(.gh){font-size:var(--type-body);letter-spacing:.02em;text-transform:none;color:var(--ink)}
 .finance-header~.cards .panel>.top h2:not(.gh){font-size:var(--type-body);letter-spacing:.02em;text-transform:none;color:var(--ink)}
 .fin-import-help{margin-block:var(--space-2)}
@@ -1039,6 +1048,39 @@ html[data-priv="1"] [data-fin-private]:not(:focus){-webkit-text-security:disc}
 /* Navegação em pílula compartilha a aparência dos botões equivalentes. */
 .today-header a.pill,.today-main a.pill{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
 .inv-assets>.empty{padding:0;margin:0;max-width:60ch;color:var(--text-section)}
+/* Controles compartilhados de humor e registro. */
+.mood .mb{background:color-mix(in srgb,var(--mood-color) 15%,var(--card));color:var(--ink);min-height:52px}
+.mood .mb.on{background:var(--mood-color);color:#161616;outline:2px solid var(--ink);outline-offset:1px}
+.mood .mb:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.rt-progress{display:none}
+.diary-entry{border:1px solid var(--card-border)}
+.diary-feelings h3{font-size:var(--type-body);margin:0 0 var(--space-2)}
+.diary-writing{margin-top:var(--space-4)}
+.diary-writing>label{font-size:var(--type-body);color:var(--ink)}
+.diary-writing>label textarea{min-height:108px}
+.diary-prompts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:var(--space-2) var(--space-3)}
+#link-create{margin-bottom:var(--space-2)}
+#link-create>summary{display:inline-flex;align-items:center;cursor:pointer}
+#link-create[open] form{margin-top:var(--space-2)}
+[data-safety-summary]>.empty span{display:block;margin-bottom:var(--space-1)}
+[data-safety-summary]>.empty strong{color:var(--ink);font-weight:500}
+@media(max-width:600px){.rt-progress{display:block;margin:var(--space-2) 0;color:var(--text-section);font-size:var(--type-small);font-weight:600}.rts{display:none}}
+/* Metas, projetos e hábitos: conteúdo e acompanhamento antes das opções. */
+.panel .goal-header h2,.panel[data-project]>.top h2{font-size:var(--type-title);font-weight:600;letter-spacing:0;text-transform:none;color:var(--ink)}
+.goal-options{margin-top:var(--space-2)}
+.goal-options>summary{font-weight:500}
+.goal-options>details{margin-left:var(--space-2)}
+[data-project]>.top{margin-bottom:var(--space-2)}
+.project-next-summary{display:grid;gap:var(--space-1);padding:var(--space-2) var(--space-3);background:var(--card);border-radius:var(--space-3)}
+.project-next-summary strong{font-size:var(--type-small);color:var(--text-section)}
+.project-next-summary .tx-open{min-height:0}
+#project-create .bar{align-items:end}
+#project-create label{display:grid;gap:var(--space-1);align-content:start;min-width:0}
+#project-create label .in{width:100%;min-width:0}
+#habit-records .habit-day[data-habit-today]{background:color-mix(in srgb,var(--s1) 13%,var(--card));border-radius:var(--space-2);outline:1px solid color-mix(in srgb,var(--s1) 50%,transparent)}
+#habit-records .habit-day .chk{width:28px;height:28px}
+#habit-records .habit-row .t small,#habit-records .habit-day,#habit-period-date,[data-lid^="mt:"]>.empty,[data-project]>.empty{color:var(--text-section)}
+@media(max-width:740px){.finance-balance-result{border-top:1px solid var(--card-border);padding-top:var(--space-4)}.finance-balance{gap:var(--space-3)}}
 .kpi-no-history .kfoot{min-height:0}
 .kpi .kt small,.kpi .kt em,.kpi .trd{opacity:1;color:var(--text-section)}
 .task-list{border:1px solid var(--card-border)}

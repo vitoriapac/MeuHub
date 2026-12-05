@@ -150,6 +150,12 @@ Full: .impeccable/design-full.md (read a section when you need its detail)
 
 ## Decisões de interface
 
+- 2026-12-05: Lembretes mantém a dispensa junto às pendências sem repetir o resumo. Contas reúne opções por conta, preservando a conferência visível; Análises resume períodos sem despesas e identifica os atalhos de seção. Orçamentos e reserva orientam a criação com texto breve e mantêm os critérios junto aos formulários.
+
+- 2026-12-05: Rotina apresenta progresso compacto no celular; escalas de humor e energia usam destaque para a escolha ativa. Diário separa sentimentos e escrita, Links recolhe a criação junto da coleção e Backup mostra o estado dos dados em linhas identificadas.
+
+- 2026-12-05: metas agrupam configurações após tarefas e progresso; metas e projetos destacam seus nomes e o próximo passo. Hábitos identifica o dia atual na grade, Finanças separa saldo e resultado no celular, e Leituras mantém uma ação de criação no estado vazio.
+
 - 2026-12-04: no Início, a saudação deixa os detalhes para a área de atenção e indicadores sem histórico não desenham gráficos vazios. Na Agenda móvel, controles e orientação de rolagem ficam mais próximos da semana. A lista de tarefas usa moldura discreta; uma nota isolada ganha largura; e os metadados de lançamentos ficam mais compactos e legíveis.
 
 - 2026-12-04: em Hoje, os resumos vazios são compactos e os títulos distinguem prioridade e próximo compromisso das listas do dia; links em formato de botão seguem a aparência dos demais botões. Em Finanças, o seletor de seção também atende larguras intermediárias e uma carteira sem valores apresenta primeiro o cadastro de ativos. Textos secundários nas áreas revisadas ganham contraste no tema escuro.

@@ -46,8 +46,7 @@ function avisos(){
  const R=remCfg(),L=R.on?attention():[],np=('Notification' in window)?Notification.permission:'unsupported';
  const sw=(k,l,d)=>`<label class="item"><input type="checkbox" class="chk" data-rem="${k}" ${R[k]?'checked':''}><div class="t">${l}<small>${d}</small></div></label>`;
  return `<div class="top"><h1>Lembretes</h1></div>
- <section class="panel" id="daily-summary" aria-label="Resumo do dia" hidden></section>
- <div class="panel"><h2>Precisa de atenção agora</h2>${L.slice(0,pgN('av',40)).map(attRow).join('')}${pgMore('av',L.length,40)}${L.length?'':`<p class="empty">${R.on?'Nada pendente por enquanto.':'Os lembretes estão desligados.'}</p>`}</div>
+ <div class="panel"><h2>Precisa de atenção agora</h2>${L.slice(0,pgN('av',40)).map(attRow).join('')}${pgMore('av',L.length,40)}${L.length?'':`<p class="empty">${R.on?'Nada pendente por enquanto.':'Os lembretes estão desligados.'}</p>`}<div id="daily-summary" aria-label="Resumo do dia" hidden></div></div>
  ${financeReviewPanel()}
  <div class="panel" style="margin-top:var(--space-3)"><h2>Configurar avisos</h2>
  ${sw('on','Avisos ligados','Mostra o painel no Início e envia um resumo diário.')}
@@ -72,7 +71,7 @@ function refreshDailySummary(){
  const R=remCfg();let dismissed=false;
  try{dismissed=localStorage.getItem(digestDismissKey())===T}catch(e){}
  const items=R.on&&nowH()>=R.hh&&!dismissed?attention():[];
- const html=items.length?(box.closest('#attb')?'<div class="actions"><button class="pill" data-v="avisos">Ver lembretes</button><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar resumo</button></div>':`<h2>Resumo do dia</h2><p>${esc(dailyDigestText(items))}.</p><div class="actions"><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar</button></div>`):'';
+ const html=items.length?(box.closest('#attb')?'<div class="actions"><button class="pill" data-v="avisos">Ver lembretes</button><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar resumo</button></div>':S.view==='avisos'?'<div class="actions"><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar resumo</button></div>':`<h2>Resumo do dia</h2><p>${esc(dailyDigestText(items))}.</p><div class="actions"><button class="pill" data-a="dismiss-digest" aria-label="Dispensar resumo do dia">Dispensar</button></div>`):'';
  if(box.dataset.sig!==html){box.innerHTML=html;box.dataset.sig=html}
  box.hidden=!html;
 }

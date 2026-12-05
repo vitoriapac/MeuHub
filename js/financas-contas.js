@@ -92,9 +92,9 @@ function openStatementReview(id,start='',end=''){
 function accountRow(a,del){
  const balance=bal(a);
  return `<div class="item account-row" data-lid="acc:${esc(a.id)}"><div class="t"><strong>${esc(a.n)}</strong>
- <small>${ACT[a.ty]||'Conta'}</small></div>
+ <small>${ACT[a.ty]||'Conta'}${finInit().primary===a.id?' · Conta principal':''}</small></div>
  <strong class="${balance<0?'neg':'pos'}">${BRL(balance)}</strong>
- <div class="account-controls">${statementBalancePanel(finInit(),a)}${accountEdit(a)}<button class="pill tx-delete" data-a="delacc" data-id="${esc(a.id)}" aria-label="Excluir conta ${esc(a.n)}">Excluir conta</button></div></div>`;
+ <div class="account-controls">${statementBalancePanel(finInit(),a)}<details class="account-options"><summary>Opções da conta</summary>${accountEdit(a)}<button class="pill tx-delete" data-a="delacc" data-id="${esc(a.id)}" aria-label="Excluir conta ${esc(a.n)}">Excluir conta</button></details></div></div>`;
 }
 function creditCardTile(a,del){
  const iv=invoice(a),used=Math.max(0,-bal(a)),limit=+a.lim||0;

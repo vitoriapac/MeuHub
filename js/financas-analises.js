@@ -16,10 +16,22 @@ function analysisDifference(current,previous){
  const pct=Math.round(change/previous*100);
  return `${amount} (${PRIV?'percentual oculto':(pct>0?'+':'')+pct+'%'})`;
 }
+function analysisRecentChanges(now,count,cut){
+ if(S.fmo!==0||!count)return '';
+ const prior=[1,2,3].map(i=>{const month=finMonth(-i),days=Math.min(count,dimOf(month.f.getFullYear(),month.f.getMonth())),tx=month.tx.filter(t=>+t.d.slice(8)<=days);return {month,days,tx,sum:sumAbated(tx)}}).filter(x=>x.tx.some(isExpense));
+ if(prior.length<2)return '';
+ const categories=new Set([...Object.keys(now.by),...prior.flatMap(x=>Object.keys(x.sum.by))]);
+ const changes=[...categories].map(c=>{const avg=prior.reduce((n,x)=>n+(x.sum.by[c]||0),0)/prior.length,value=now.by[c]||0;return {c,avg,value,delta:value-avg}}).filter(x=>x.avg>0&&x.value>=0&&Math.abs(x.delta)>=20&&Math.abs(x.delta)/x.avg>=.3).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)).slice(0,3);
+ if(!changes.length)return '';
+ return `<details data-analysis-recent><summary>Mudanças para conferir</summary><p class="empty">Comparação até o dia ${count}, com ${prior.length} de 3 meses anteriores que têm despesas registradas. Mostra diferenças de pelo menos R$ 20 e 30%; meses podem estar incompletos. Não é uma previsão.</p>${changes.map(x=>`<div class="item"><div class="t">${esc(x.c)}<small>Média dos períodos: ${BRL(x.avg)} · agora: ${BRL(x.value)} · diferença: ${analysisDifference(x.value,x.avg)}</small></div>${x.value?`<button class="pill" data-a="analysis-extract" data-id="${esc(x.c)}" data-cut="${cut}">Ver lançamentos</button>`:''}</div>`).join('')}</details>`;
+}
 function analysisCategories(){
- const {now,before,rows,count,cut,currentLabel,previousLabel}=analysisExpenses();
+ const {current,now,before,rows,count,cut,currentLabel,previousLabel}=analysisExpenses();
  const header='<h2 id="finance-category-analysis" tabindex="-1">Despesas por categoria</h2>';
  if(!count)return header+'<p class="empty">O mês selecionado ainda não começou. Consulte as movimentações agendadas no extrato ou em Projeções.</p>';
+ if(!rows.length&&now.out===0&&before.out===0)return `${header}<p class="empty">${currentLabel} × ${previousLabel} · ${S.fac?esc(accName(S.fac)):'Todas as contas e cartões'}.</p><p class="empty">Sem despesas nos dois períodos. A comparação usa lançamentos disponíveis; a ausência de registro não garante ausência de gasto.${finInit().archives?.length?' Há dados arquivados fora desta comparação.':''}</p>`;
+ const expenses=current.tx.filter(t=>isExpense(t)&&t.d<=cut),uncategorized=expenses.filter(t=>!String(t.cat||'').trim()),gross=expenses.reduce((n,t)=>n+Math.max(0,+t.v||0),0),missing=uncategorized.reduce((n,t)=>n+Math.max(0,+t.v||0),0);
+ const coverage=expenses.length?`<p class="empty">Cobertura de categorias: ${uncategorized.length} de ${expenses.length} despesas sem categoria${gross&&!PRIV?` (${Math.round(missing/gross*100)}% do valor bruto)` : ''}. Estornos não entram nessa proporção. ${uncategorized.length?'Confira os lançamentos antes de interpretar tendências.':''}</p>${uncategorized.length?`<button class="pill" data-a="finance-review-open" data-id="${esc(uncategorized[0].id)}">Conferir despesa sem categoria</button>`:''}`:'';
  const selection=rows.find(r=>r.c===ANALYSIS_CAT),positive=rows.filter(r=>r.v>0),R=69,C=2*Math.PI*R;
  const diff=analysisDifference(now.out,before.out),signed=rows.some(r=>r.v<0);
  const drivers=rows.map(r=>({...r,delta:r2(r.v-r.p)})).filter(r=>r.delta!==0).sort((a,b)=>Math.abs(b.delta)-Math.abs(a.delta)||a.c.localeCompare(b.c)).slice(0,3);
@@ -32,8 +44,8 @@ function analysisCategories(){
   <text x="100" y="94" text-anchor="middle">${selection?esc(selection.c.length>22?selection.c.slice(0,21)+'…':selection.c):'Despesas realizadas'}</text>
   <text x="100" y="116" text-anchor="middle" class="analysis-donut-value">${BRL(selection?selection.v:now.out)}</text></svg>`:
   signed?'<p class="empty">Há despesas com valor negativo. Confira os totais na lista.</p>':'<p class="empty">Sem despesas realizadas neste período.</p>';
- return `${header}<p class="empty">${currentLabel} × ${previousLabel} · ${S.fac?esc(accName(S.fac)):'Todas as contas e cartões'}.</p>
- <div class="analysis-net"><div><small>Despesas líquidas</small><strong>${BRL(now.out)}</strong></div><div><small>Variação frente ao período anterior</small><strong>${diff}</strong></div></div>
+ return `${header}<p class="empty">${currentLabel} × ${previousLabel} · ${S.fac?esc(accName(S.fac)):'Todas as contas e cartões'}. Considera apenas lançamentos disponíveis; ausência de registro não garante ausência de gasto.${finInit().archives?.length?' Há dados arquivados fora desta comparação.':''}</p>
+ ${coverage}<p class="empty">Análise calculada com os registros disponíveis agora; alterações e sincronizações podem mudar os resultados.</p><div class="analysis-net"><div><small>Despesas líquidas</small><strong>${BRL(now.out)}</strong></div><div><small>Variação frente ao período anterior</small><strong>${diff}</strong></div></div>
  ${rows.length?`<div class="analysis-categories"><div>${chart}</div><div>
  <h3>Por categoria</h3>
  ${rows.map((r,i)=>`<button class="analysis-category-row item" data-a="analysis-cat" data-id="${esc(r.c)}" aria-pressed="${selection?.c===r.c}">
@@ -41,7 +53,7 @@ function analysisCategories(){
   <span class="t">${esc(r.c)}<small>${analysisDifference(r.v,r.p)}</small></span><span class="analysis-value"><strong>${BRL(r.v)}</strong>${!signed&&now.out>0&&!PRIV?`<small>${Math.round(r.v/now.out*100)}% do total</small>`:''}</span></button>`).join('')}
  ${selection&&selection.v>0?`<button class="pill dark" data-a="analysis-extract" data-id="${esc(selection.c)}" data-cut="${cut}">Ver lançamentos de ${esc(selection.c)}</button>`:''}
  </div></div>`:'<p class="empty">Sem despesas nos dois períodos.</p>'}
- ${drivers.length?`<details><summary>O que mais mudou nas categorias</summary><p class="empty">Diferenças individuais podem se compensar.${S.fmo===0?' O mês está em andamento; a comparação usa os mesmos dias do mês anterior.':''}</p>${drivers.map(r=>`<div class="item"><div class="t">${esc(r.c)}<small>${analysisDifference(r.v,r.p)}</small></div>${r.v?`<button class="pill" data-a="analysis-extract" data-id="${esc(r.c)}" data-cut="${cut}">Ver lançamentos atuais</button>`:''}</div>`).join('')}</details>`:''}`;
+ ${analysisRecentChanges(now,count,cut)}${drivers.length?`<details><summary>O que mais mudou nas categorias</summary><p class="empty">${currentLabel} comparado com ${previousLabel}. Diferenças individuais podem se compensar.${S.fmo===0?' O mês está em andamento; a comparação usa os mesmos dias do mês anterior.':''}</p>${drivers.map(r=>`<div class="item"><div class="t">${esc(r.c)}<small>${BRL(r.p)} → ${BRL(r.v)} · ${analysisDifference(r.v,r.p)}</small></div>${r.v?`<button class="pill" data-a="analysis-extract" data-id="${esc(r.c)}" data-cut="${cut}">Ver lançamentos atuais</button>`:''}</div>`).join('')}</details>`:''}`;
 }
 function yoyPanel(){
  const F=finInit(),f=new Date(today.getFullYear(),today.getMonth()+S.fmo,1),Y=f.getFullYear(),m=f.getMonth(),part=S.fmo===0,dc=part?today.getDate():31,exp=(S.fyo||'out')==='out';

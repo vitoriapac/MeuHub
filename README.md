@@ -21,6 +21,10 @@ Um painel pessoal brasileiro que reúne **planejamento do dia**, **controle fina
 ## Principais Funcionalidades
 
 ### 1. Planejamento e Produtividade
+
+A prévia da distribuição semanal destaca dias com pouca margem e explica os itens sem encaixe. Sugestões em Hoje e na Agenda mostram os critérios considerados. Na revisão semanal, a conferência financeira reúne itens que precisam de atenção quando a opção de finanças está ativa.
+
+As análises financeiras podem comparar a projeção cadastrada com um cenário de gastos variáveis e informam a cobertura usada. Em Leituras, o registro opcional das páginas de hoje permite estimar o ritmo com registros de dias diferentes; sem base suficiente, a tela mostra apenas as páginas restantes. O Diário informa o tamanho da amostra e o período das comparações, sem atribuir causa.
 - **Início personalizável:** painel de saudação com arte por período do dia, relógio e saudação atualizados automaticamente e atalhos de captura rápida, card opcional para lista de compras fixada, resumo do dia com anel de progresso, gráficos sparkline de 7 dias, linha do tempo interativa (6h–22h), botão **Companhia** (liga/desliga Spotify + Clima com um clique) e 15 cards reordenáveis.
 - **Captura rápida de despesas:** ao digitar uma descrição igual à de uma despesa anterior, sugere a categoria e a conta usadas no registro mais recente. Confira os campos antes de adicionar; escolhas manuais são preservadas.
 - **Hoje e Carga do Dia:** caixa de entrada, revisão semanal com pendências, próximos passos escolhidos nos projetos, notas e metas com data de revisão, além dos hábitos, planejamento individual para a próxima semana, prioridades, alertas e cálculo de capacidade. As sugestões consideram a capacidade e um horário livre; podem ser dispensadas até o próximo carregamento. A captura mantém seus campos ao alternar tipos. Planejar uma tarefa não altera seu prazo; em Tarefas, o planejamento em lote permite selecionar, revisar e desfazer a operação. Tarefas recorrentes são planejadas individualmente. A ação **Adiar para amanhã** altera o prazo para o dia seguinte e retira a tarefa de Hoje.
